@@ -1,0 +1,170 @@
+{
+  "realm": "claims",
+  "displayName": "Claims Portal",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "rememberMe": true,
+  "sslRequired": "external",
+  "roles": {
+    "realm": [
+      {
+        "name": "CLAIMANT",
+        "description": "A claimant: submits and follows their own claims"
+      },
+      {
+        "name": "SG_REVIEWER",
+        "description": "Reviews claims in Singapore"
+      },
+      {
+        "name": "SG_SURVEYOR",
+        "description": "Surveys claims in Singapore"
+      },
+      {
+        "name": "SG_SUPERVISOR",
+        "description": "Reassigns and approves claims above reviewer limits in Singapore"
+      },
+      {
+        "name": "SG_ADMIN",
+        "description": "Administers the portal in Singapore"
+      },
+      {
+        "name": "MY_REVIEWER",
+        "description": "Reviews claims in Malaysia"
+      },
+      {
+        "name": "MY_SURVEYOR",
+        "description": "Surveys claims in Malaysia"
+      },
+      {
+        "name": "MY_SUPERVISOR",
+        "description": "Reassigns and approves claims above reviewer limits in Malaysia"
+      },
+      {
+        "name": "MY_ADMIN",
+        "description": "Administers the portal in Malaysia"
+      },
+      {
+        "name": "HK_REVIEWER",
+        "description": "Reviews claims in Hong Kong"
+      },
+      {
+        "name": "HK_SURVEYOR",
+        "description": "Surveys claims in Hong Kong"
+      },
+      {
+        "name": "HK_SUPERVISOR",
+        "description": "Reassigns and approves claims above reviewer limits in Hong Kong"
+      },
+      {
+        "name": "HK_ADMIN",
+        "description": "Administers the portal in Hong Kong"
+      },
+      {
+        "name": "TH_REVIEWER",
+        "description": "Reviews claims in Thailand"
+      },
+      {
+        "name": "TH_SURVEYOR",
+        "description": "Surveys claims in Thailand"
+      },
+      {
+        "name": "TH_SUPERVISOR",
+        "description": "Reassigns and approves claims above reviewer limits in Thailand"
+      },
+      {
+        "name": "TH_ADMIN",
+        "description": "Administers the portal in Thailand"
+      },
+      {
+        "name": "ID_REVIEWER",
+        "description": "Reviews claims in Indonesia"
+      },
+      {
+        "name": "ID_SURVEYOR",
+        "description": "Surveys claims in Indonesia"
+      },
+      {
+        "name": "ID_SUPERVISOR",
+        "description": "Reassigns and approves claims above reviewer limits in Indonesia"
+      },
+      {
+        "name": "ID_ADMIN",
+        "description": "Administers the portal in Indonesia"
+      },
+      {
+        "name": "PH_REVIEWER",
+        "description": "Reviews claims in Philippines"
+      },
+      {
+        "name": "PH_SURVEYOR",
+        "description": "Surveys claims in Philippines"
+      },
+      {
+        "name": "PH_SUPERVISOR",
+        "description": "Reassigns and approves claims above reviewer limits in Philippines"
+      },
+      {
+        "name": "PH_ADMIN",
+        "description": "Administers the portal in Philippines"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "claims-frontend",
+      "name": "Claims portal (Angular)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:4200/*"
+      ],
+      "webOrigins": [
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      }
+    },
+    {
+      "clientId": "claims-backend",
+      "name": "Claims backend (reads users and roles)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "claims-backend-dev-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "roles",
+        "profile",
+        "basic",
+        "email",
+        "kc-admin-api"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-claims-backend",
+      "enabled": true,
+      "serviceAccountClientId": "claims-backend",
+      "clientRoles": {
+        "realm-management": [
+          "view-users",
+          "query-users",
+          "view-realm"
+        ]
+      }
+    }
+  ]
+}

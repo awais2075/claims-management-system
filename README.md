@@ -34,6 +34,32 @@ docker compose down -v          # remove the container and delete the data
 It listens on `localhost:5432` with database, user and password `claims`.
 Override them with `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` and `DB_PORT`.
 
+### Keycloak (sign-in and roles)
+
+Keycloak runs in Docker Compose next to PostgreSQL:
+
+```bash
+docker compose up -d --wait     # starts PostgreSQL and Keycloak
+```
+
+| What | Where |
+|------|-------|
+| Admin console | http://localhost:8180 (user `admin`, password `admin`; override with `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`) |
+| Realm | `claims`, imported from `keycloak/realm/claims-realm.json` |
+| Roles | `CLAIMANT`, plus `{MARKET}_{ROLE}` for each market, e.g. `SG_REVIEWER`, `MY_SUPERVISOR` (25 in all) |
+| Clients | `claims-frontend` (Angular sign-in, http://localhost:4200) and `claims-backend` (read-only access to users and roles; dev secret `claims-backend-dev-secret`) |
+
+Keycloak stores its data in a `keycloak` database on the same PostgreSQL server.
+On a fresh volume it's created automatically by `docker/postgres/init`. On an older
+volume, create it once with `docker exec claims-postgres createdb -U claims keycloak`.
+
+The realm file is imported only when the realm doesn't exist yet. To re-import after
+editing it, delete the `claims` realm in the admin console and restart Keycloak with
+`docker compose up -d --force-recreate keycloak`.
+
+The settings are for local development only: plain HTTP, default admin password
+and a fixed client secret.
+
 ### Backend
 
 From `backend/`, with the database running:

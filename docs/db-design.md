@@ -300,7 +300,7 @@ Index: (`policyholder_id`) for "my policies".
 
 **Seeding (D19):** all accounts are pre-seeded; there is no sign-up. Seeding has
 two halves that share the same people:
-- **Keycloak** imports a realm file at startup with every claimant and staff
+- **Keycloak** imports a realm file (`keycloak/realm/claims-realm.json`) at startup with every claimant and staff
   account, their passwords for test environments, and their roles (`CLAIMANT`,
   `SG_REVIEWER`, …). The file sets each Keycloak user's id.
 - **Flyway** inserts the matching `users` rows, with `external_id` set to that

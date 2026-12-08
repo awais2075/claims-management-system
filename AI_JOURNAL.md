@@ -42,6 +42,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 34 | 2026-12-08 14:48 | Go with Keycloak for now; record as challenge with reason | Challenged | Roles and permissions can rely on a third-party identity provider (Keycloak) instead of our own tables |
 | 35 | 2026-12-08 14:50 | Write the Flyway migration | Accepted | |
 | 36 | 2026-12-08 14:52 | Commit and push entities, migrations and design changes | Accepted | |
+| 37 | 2026-12-08 14:53 | Add Keycloak to docker-compose | Accepted | |
+| 38 | 2026-12-08 14:58 | Commit and push Keycloak setup | Accepted | |
 
 ## Entries
 
@@ -462,5 +464,43 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 **Request:** "yes, commit and push it"
 
 **What was done:** Committed the entities, auditing config, Flyway migrations, the `application.yml` change, the design-doc updates (D24, D25) and this journal (entries #28 to #36) as one commit, and pushed to `origin/main`. The root `pom.xml` was left out again.
+
+**Outcome:** Accepted.
+
+### 37. Keycloak in Docker Compose — 2026-12-08 14:53
+
+**Request:** "add keycloak to docker-compose"
+
+**What was done:**
+- `docker-compose.yml`: new `keycloak` service, Keycloak 26.8.2 (latest release), container `claims-keycloak`.
+  - `start-dev --import-realm`, on port 8180 because the backend uses 8080.
+  - Data in a separate `keycloak` database on the existing PostgreSQL server.
+  - Health check against Keycloak's management port; waits for PostgreSQL to be healthy.
+- `docker/postgres/init/01-create-keycloak-db.sql`: creates that database, mounted into PostgreSQL's init folder. It only runs on a new volume, so the assistant created the database once on the user's existing local volume (`createdb keycloak`).
+- `keycloak/realm/claims-realm.json`, the `claims` realm:
+  - 25 realm roles: `CLAIMANT` plus `{MARKET}_{REVIEWER|SURVEYOR|SUPERVISOR|ADMIN}` for the 6 markets.
+  - Client `claims-frontend`: public, PKCE, http://localhost:4200.
+  - Client `claims-backend`: service account with read-only `view-users`, `query-users` and `view-realm`, plus the `kc-admin-api` scope.
+  - No sign-up, password reset on.
+  - No people yet; sample accounts come with the seed (#35).
+- `README.md`: Keycloak section. `docs/db-design.md`: path of the realm file.
+
+**Found along the way:** Keycloak 26.8 requires the `kc-admin-api` client scope before a token can use the admin API. Without it the backend's service account got 401 ("Expected audience not available"). Listing users by role also needed `view-realm`. Both are in the realm file now. The realm was deleted and re-imported twice while fixing this; it held no data. Debugging used a temporary override file outside the repo, removed afterwards.
+
+**Checked:**
+- Both containers healthy. Realm imported with 25 roles and both clients.
+- The backend service account can list users and users with `SG_REVIEWER` (200), and is refused when creating users or changing roles (403).
+- The frontend login page loads (200).
+- The `claims` app database wasn't touched.
+
+**Local-only settings:** plain HTTP, admin/admin, fixed client secret.
+
+**Outcome:** Accepted. Not committed.
+
+### 38. Commit and push Keycloak — 2026-12-08 14:58
+
+**Request:** "commit and push it"
+
+**What was done:** Committed `docker-compose.yml`, `docker/postgres/init/`, `keycloak/realm/claims-realm.json`, `README.md`, `docs/db-design.md` and this journal (#37, #38), and pushed to `origin/main`. The root `pom.xml` was left out again.
 
 **Outcome:** Accepted.

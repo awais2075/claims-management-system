@@ -1,5 +1,5 @@
 # Local stack for the claims platform.
-# Start the database:  docker compose up -d postgres
+#   docker compose up -d --wait   # PostgreSQL and Keycloak
 # Backend and frontend services will be added later.
 
 services:
@@ -15,11 +15,45 @@ services:
     volumes:
       # PostgreSQL 18 images keep data under /var/lib/postgresql
       - postgres-data:/var/lib/postgresql
+      # Creates the keycloak database, only when the volume is first created
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+
+  # Sign-in, users and roles (D25). Admin console: http://localhost:8180
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: claims-keycloak
+    # start-dev: plain HTTP and relaxed settings, for local use only.
+    # --import-realm loads keycloak/realm/*.json when the realm doesn't exist yet.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${DB_USERNAME:-claims}
+      KC_DB_PASSWORD: ${DB_PASSWORD:-claims}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      # 8080 is taken by the backend
+      - "${KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ./keycloak/realm:/opt/keycloak/data/import:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # The image has no curl; ask the management port (9000) for readiness.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
     restart: unless-stopped
 
 volumes:
