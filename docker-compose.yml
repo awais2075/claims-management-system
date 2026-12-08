@@ -1,3 +1,26 @@
 # Local stack for the claims platform.
-# Services (backend, frontend, database) will be added as they are built.
-services: {}
+# Start the database:  docker compose up -d postgres
+# Backend and frontend services will be added later.
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: claims-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-claims}
+      POSTGRES_USER: ${DB_USERNAME:-claims}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-claims}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18 images keep data under /var/lib/postgresql
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

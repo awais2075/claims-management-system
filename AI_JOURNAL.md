@@ -12,7 +12,11 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 4 | 2026-12-08 13:01 | Commit and do the first push | Accepted | |
 | 5 | 2026-12-08 13:05 | Propose dependencies for the sample Spring Boot backend | Updated | |
 | 6 | 2026-12-08 13:08 | Create the Spring Boot backend with the agreed dependencies | Accepted | |
-| 7 | 2026-12-08 13:10 | Commit and push the backend with a detailed message | Accepted | |
+| 7 | 2026-12-08 13:12 | Commit and push the backend with a detailed message | Accepted | |
+| 8 | 2026-12-08 13:19 | Run the project | Challenged | |
+| 9 | 2026-12-08 13:20 | Why not plain spring-boot:run? | Accepted | |
+| 10 | 2026-12-08 13:21 | Add PostgreSQL to docker-compose and run the app | Accepted | |
+| 11 | 2026-12-08 13:26 | Push the changes | Accepted | |
 
 ## Entries
 
@@ -71,10 +75,50 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 
 **Outcome:** Accepted (inferred: the setup choices above were the assistant's; the user hasn't reviewed them yet).
 
-### 7. Push the backend — 2026-12-08 13:10
+### 7. Push the backend — 2026-12-08 13:12
 
 **Request:** "yes, push it with details of the items we added/updated"
 
 **What was done:** Committed the backend, README and journal changes as "Add Spring Boot backend with PostgreSQL, JPA, Flyway and Micrometer". The message body lists every dependency, configuration choice, test and documentation change. Pushed to `origin/main`.
+
+**Outcome:** Accepted.
+
+### 8. Run the project — 2026-12-08 13:19
+
+**Request:** "can you run the project ?"
+
+**What was done:** Started the backend with `./mvnw spring-boot:test-run`, which also starts a throwaway PostgreSQL 18 container (no local database is set up yet). The app started on port 8080: health returned UP, Swagger UI loaded, and `/actuator/prometheus` returned metrics. The frontend doesn't exist yet, so only the backend was run. Left it running for the user to try.
+
+**Outcome:** Accepted.
+
+### 9. Why not plain `spring-boot:run` — 2026-12-08 13:20
+
+**Request:** "why not go with run only"
+
+**Answer given:** `spring-boot:run` needs PostgreSQL already running at `localhost:5432` (database, user and password `claims`), and nothing is listening there, so startup would fail. `test-run` was used because it starts its own database. Proposed: add a `postgres` service to `docker-compose.yml`, then `docker compose up -d postgres` and `./mvnw spring-boot:run` becomes the normal way to run. Data would persist in a Docker volume, unlike the throwaway test database.
+
+**Outcome:** Accepted. The user said "yes, add postgres to docker-compose and run it". Entry #8 marked Challenged, since the user questioned the approach.
+
+### 10. PostgreSQL in Docker Compose — 2026-12-08 13:21
+
+**Request:** "yes, add postgres to docker-compose and run it"
+
+**What was done:**
+- Stopped the earlier `test-run` app and its throwaway database.
+- Added a `postgres` service to `docker-compose.yml`: `postgres:18-alpine` (same version as the tests), container `claims-postgres`, database/user/password `claims` (overridable with `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `DB_PORT`), port 5432, a named volume `postgres-data` so data survives restarts, and a `pg_isready` health check.
+- Started it with `docker compose up -d --wait postgres` (healthy), then ran the backend with `./mvnw spring-boot:run`.
+- Updated `README.md`: database commands, `spring-boot:run` as the main way to run, `test-run` kept as the throwaway option.
+
+**Checked:** The app connected to `jdbc:postgresql://localhost:5432/claims` (PostgreSQL 18.7) and started in about 2 seconds. Health returned UP, Swagger UI loaded, Prometheus returned metrics. Flyway created its history table, with no migrations yet.
+
+**Outcome:** Accepted.
+
+**Follow-up (2026-12-08 13:25):** The backend stopped at 13:24:58, about 2 minutes 15 seconds after starting. The process got exit code 137, meaning it was force-killed (SIGKILL) from outside. The app log shows no error before that, and the system log shows no out-of-memory kill. The cause is unknown: the assistant didn't stop it, and IntelliJ was running a Maven import at the time. PostgreSQL in Docker Compose is still running and healthy. Not restarted yet; waiting for the user.
+
+### 11. Push the changes — 2026-12-08 13:26
+
+**Request:** "okay push the changes"
+
+**What was done:** Committed `docker-compose.yml`, `README.md` and `AI_JOURNAL.md` (entries #8 to #11, plus the timestamp fix to #7) as "Add PostgreSQL to Docker Compose for local development" and pushed to `origin/main`. Left the untracked root `pom.xml` out: the assistant didn't create it, and the user hasn't said whether to keep it or which group ID to use (`com.companyab.claims` there vs `com.claims` in the backend). The question about the backend being force-killed is still unanswered, so it wasn't restarted.
 
 **Outcome:** Accepted.

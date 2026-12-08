@@ -21,20 +21,30 @@ Claims management system: Spring Boot backend and Angular frontend.
 - Java 21
 - Docker (for PostgreSQL in tests and local runs)
 
-### Backend
+### Database
 
-From `backend/`:
+PostgreSQL runs in Docker Compose. From the repository root:
 
 ```bash
-# Build and run tests (tests start PostgreSQL in Docker automatically)
-./mvnw verify
-
-# Run the app with a throwaway PostgreSQL container started for you
-./mvnw spring-boot:test-run
-
-# Or run against your own PostgreSQL
-DB_URL=jdbc:postgresql://localhost:5432/claims DB_USERNAME=claims DB_PASSWORD=claims ./mvnw spring-boot:run
+docker compose up -d postgres   # start (data is kept in a Docker volume)
+docker compose stop postgres    # stop, keeping the data
+docker compose down -v          # remove the container and delete the data
 ```
+
+It listens on `localhost:5432` with database, user and password `claims`.
+Override them with `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` and `DB_PORT`.
+
+### Backend
+
+From `backend/`, with the database running:
+
+```bash
+./mvnw spring-boot:run   # run the app on http://localhost:8080
+./mvnw verify            # build and run tests (tests start their own PostgreSQL)
+```
+
+For a quick throwaway run without Docker Compose, `./mvnw spring-boot:test-run`
+starts the app with a temporary database that is deleted when it stops.
 
 | URL | What it is |
 |-----|------------|
