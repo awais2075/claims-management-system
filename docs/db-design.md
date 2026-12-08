@@ -28,7 +28,7 @@ and sign-up (all accounts are pre-seeded).
 
 | # | Decision | Why |
 |---|----------|-----|
-| D1 | One `users` table with `user_type` = `CLAIMANT` or `STAFF` | One login, one email per person, as requested. Staff-only fields are nullable and enforced with a check constraint. |
+| D1 | One `users` table with `user_type` = `CLAIMANT` or `STAFF` (plus one built-in `SYSTEM` user, D21) | One login, one email per person, as requested. Staff-only fields are nullable and enforced with a check constraint. |
 | D2 | Staff roles are granted **per market** (`staff_market_roles`) | A person can be a reviewer in SG and MY but nothing in TH. Access checks are always "role + market". |
 | D3 | Roles map to **permissions** (`role_permissions`) | Rules like "who can reassign" depend on permissions, not hard-coded role names, so adding a role needs no code change. |
 | D4 | Claims use a shared `claims` table plus one detail table per type (`motor_claim_details`, `property_claim_details`) | The workflow (status, assignment, documents, trail) is shared, while type-specific fields stay typed and validated. Better than one wide table full of nulls, or untyped JSON. |
@@ -44,10 +44,13 @@ and sign-up (all accounts are pre-seeded).
 | D14 | **No draft claims.** A claim is created already submitted, in sub-status `RECEIVED`. **Decided 2026-12-08.** | Out of scope for now. Every claim in the database is a real submission, so there's no draft clean-up and no half-filled rows. |
 | D15 | **Pre-seeded `policies` table.** A user can hold many policies; each policy covers exactly one insured item, held in `policy_motor_vehicles` or `policy_properties`. **Decided 2026-12-08.** | The vehicle or property belongs to the policy, so it's stored once there, not retyped on every claim. A claim must point to a policy the claimant holds, in the same market and of the same type, and the database enforces this. |
 | D16 | **Approval limits per staff role** (`approval_limits`): one plain number per role, the same in every market and not tied to a currency. **Decided 2026-12-08.** | A claim can only be approved by someone whose role limit covers the approved amount. Larger claims wait in `PENDING_APPROVAL` for someone with a higher limit. |
-| D17 | **Six markets, each defined only by its currency:** SG (SGD), MY (MYR), HK (HKD), TH (THB), ID (IDR), PH (PHP). No per-market language or time zone. **Decided 2026-12-08.** | Keeps reference data minimal. English-only emails need one template per event; times follow each user's own time zone. |
+| D17 | **Six markets, each defined only by its currency:** SG (SGD), MY (MYR), HK (HKD), TH (THB), ID (IDR), PH (PHP). No per-market language or time zone. **Decided 2026-12-08.** | Keeps reference data minimal. Emails are in English; times follow each user's own time zone. |
 | D18 | **Settled means approved.** `SETTLED` has one sub-status, `APPROVED`; payment is out of scope. **Decided 2026-12-08.** | The "settled" email goes out on approval, and the claim closes then. |
 | D19 | **All accounts are pre-seeded**, claimants and staff, with policies. No sign-up. Seed data loads in every environment. **Decided 2026-12-08.** | The seed is the only way users and policies get into the system, so it can't be limited to local and test. |
 | D20 | **One database** for all six markets. **Decided 2026-12-08.** | Simplest to run. Every market-specific table already has a `market_code`, so the data could be split by market later without changing the schema. |
+| D21 | **Every table has the same four audit columns**: `created_at`, `updated_at`, `created_by`, `updated_by`. A built-in **`SYSTEM` user** is the author of seed data and automatic actions. Other time and person columns are kept only where they mean something different. **Decided 2026-12-08.** | One consistent pattern everywhere, filled in automatically by Spring Data JPA auditing, so no code sets them by hand. Columns such as `assigned_at`, `occurred_at` or `requested_by` would only repeat `created_at` or `created_by`, so they're dropped. |
+| D22 | **No email template table.** The four emails are written in the backend code. **Decided 2026-12-08.** | Four fixed English emails don't need a table; changing their wording is a code change. `notifications` keeps the subject actually sent, as a record. |
+| D23 | **Claim types and loss causes come from `application.yml`**, not tables. **Decided 2026-12-08.** | Two fixed claim types and a short list of causes don't need tables. The trade-off: the database can't check that a loss cause is valid, so the service does. |
 
 ## 3. Entity overview
 
@@ -83,14 +86,36 @@ erDiagram
     claims ||--o{ claim_surveys : ""
     claims ||--o{ claim_notes : ""
     claims ||--o{ notifications : ""
-    notification_templates ||--o{ notifications : ""
 ```
 
 ## 4. Tables
 
-Column types are PostgreSQL. Unless stated otherwise, every table has
-`created_at timestamptz not null default now()`, and mutable tables also have
-`updated_at`.
+Column types are PostgreSQL.
+
+**Audit columns (D21).** Every table, including the lookup tables, has these
+four columns. They're left out of the tables below to keep them short.
+
+| Column | Type | Set |
+|--------|------|-----|
+| `created_at` | `timestamptz not null default now()` | When the row is inserted |
+| `updated_at` | `timestamptz not null default now()` | On insert, and on every update |
+| `created_by` | `uuid not null` FK → `users` | Who inserted the row |
+| `updated_by` | `uuid not null` FK → `users` | Who last changed it |
+
+- The app fills them in automatically through Spring Data JPA auditing
+  (`@CreatedDate`, `@LastModifiedDate`, `@CreatedBy`, `@LastModifiedBy` on a
+  shared base entity). The "who" is the signed-in user, or the `SYSTEM` user
+  when no one is signed in.
+- **Seed data** sets all four by `SYSTEM`.
+- **Automatic actions**, such as the email worker, are also recorded as
+  `SYSTEM`. So every row has an author, and `created_by` is never null.
+- On tables that are never updated, like `claim_events`, `updated_*` simply
+  equals `created_*`.
+
+**Other time and person columns** stay only where they mean something the
+audit columns can't express. For example, a claim's `approved_at` is when it was
+approved, which is not when the row was last changed. `ended_at` on an
+assignment and `sent_at` on a notification are the same kind of column.
 
 ### 4.1 Reference data
 
@@ -116,16 +141,41 @@ Seed:
 
 Amounts in IDR run into the hundreds of millions; `numeric(18,2)` holds them comfortably.
 
-**`claim_types`**: `MOTOR`, `PROPERTY` (code PK, name, short code `MOT`/`PRP` for claim numbers).
-Also the product line of a policy.
+**Claim types and loss causes come from configuration, not tables (D23).**
+They're defined in the backend's `application.yml` and loaded at startup:
 
-**`loss_causes`**: what happened, valid per claim type.
+```yaml
+claims:
+  types:
+    MOTOR:
+      short-code: MOT            # used in claim numbers: SG-MOT-2026-000123
+      loss-causes:
+        COLLISION: Collision
+        THEFT: Theft of vehicle
+        FIRE: Fire
+        FLOOD: Flood
+        WINDSCREEN: Windscreen damage
+        VANDALISM: Vandalism
+        THIRD_PARTY_DAMAGE: Third-party damage
+    PROPERTY:
+      short-code: PRP
+      loss-causes:
+        FIRE: Fire
+        FLOOD: Flood
+        STORM: Storm or typhoon
+        BURGLARY: Burglary or theft
+        WATER_DAMAGE: Water damage
+        EARTHQUAKE: Earthquake
+        ACCIDENTAL_DAMAGE: Accidental damage
+```
 
-| Column | Type | Notes |
-|--------|------|-------|
-| `code` | `text` PK | e.g. `COLLISION`, `THEFT`, `FLOOD`, `FIRE`, `WINDSCREEN`, `WATER_DAMAGE`, `STORM` |
-| `claim_type` | `text` FK → `claim_types` | |
-| `name` | `text` | |
+- Columns that hold these values (`claim_type`, `loss_cause`) are plain `text`.
+  The service checks every value against the configuration before saving.
+- `claim_type` also has a database check, `in ('MOTOR', 'PROPERTY')`, because the
+  motor and property tables depend on exactly these two values.
+- A loss cause can be added in the YAML and takes effect on the next deploy.
+  Never remove or rename one that claims already use: old rows would point to a
+  value the app no longer knows.
 
 ### 4.2 Users, roles, permissions, approval limits
 
@@ -134,7 +184,7 @@ Also the product line of a policy.
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | `uuid` PK | `default uuidv7()` |
-| `user_type` | `text` | `CLAIMANT` or `STAFF` (check) |
+| `user_type` | `text` | `CLAIMANT`, `STAFF` or `SYSTEM` (check) |
 | `email` | `text` | Unique, case-insensitive (unique index on `lower(email)`) |
 | `password_hash` | `text` null | Null if staff sign in through SSO (Security comes later) |
 | `full_name` | `text` | |
@@ -146,6 +196,11 @@ Also the product line of a policy.
 
 Check: `user_type = 'STAFF'` if and only if `employee_code is not null`.
 
+**The `SYSTEM` user:** exactly one row with `user_type = 'SYSTEM'` and a fixed id
+(`00000000-0000-0000-0000-000000000001`), created by the first migration. It has
+no password and can't sign in. It's the `created_by` and `updated_by` for seed
+data and automatic actions (D21), including its own row.
+
 **`roles`**: `REVIEWER`, `SURVEYOR`, `SUPERVISOR`, `ADMIN` (code PK, name, description).
 Claimants have no role row; `user_type = 'CLAIMANT'` is enough.
 
@@ -156,8 +211,6 @@ Claimants have no role row; `user_type = 'CLAIMANT'` is enough.
 | `user_id` | `uuid` FK → `users` | Must be a `STAFF` user (checked in the service layer or a trigger) |
 | `market_code` | `char(2)` FK → `markets` | |
 | `role_code` | `text` FK → `roles` | |
-| `granted_by` | `uuid` FK → `users` | |
-| `granted_at` | `timestamptz` | |
 | | | PK (`user_id`, `market_code`, `role_code`) |
 
 **`permissions`** and **`role_permissions`** (D3). Starting set:
@@ -215,7 +268,7 @@ many policies; each policy covers exactly one vehicle or one property (D15).
 | `policy_number` | `text` | Unique. What the claimant sees on their policy document |
 | `policyholder_id` | `uuid` FK → `users` | Must be a `CLAIMANT` user |
 | `market_code` | `char(2)` FK → `markets` | |
-| `claim_type` | `text` FK → `claim_types` | Product line: `MOTOR` or `PROPERTY` |
+| `claim_type` | `text` | `MOTOR` or `PROPERTY` (check; from configuration, D23) |
 | `status` | `text` | `ACTIVE`, `LAPSED`, `CANCELLED` |
 | `start_date` / `end_date` | `date` | Period of cover |
 | `sum_insured` | `numeric(18,2)` | Most the policy pays out |
@@ -267,8 +320,8 @@ policies get into the system.
 | `policy_id` | `uuid` | The policy claimed under |
 | `claimant_id` | `uuid` FK → `users` | |
 | `market_code` | `char(2)` FK → `markets` | Copied from the policy |
-| `claim_type` | `text` FK → `claim_types` | Copied from the policy |
-| `loss_cause` | `text` FK → `loss_causes` | Must match `claim_type` |
+| `claim_type` | `text` | Copied from the policy |
+| `loss_cause` | `text` | Must be one of the configured loss causes for `claim_type` (checked by the service, D23) |
 | `incident_at` | `timestamptz` | When it happened |
 | `incident_location` | `text` | Where it happened (for property claims, usually the insured address) |
 | `description` | `text` | Claimant's account |
@@ -279,10 +332,8 @@ policies get into the system.
 | `currency_code` | `char(3)` | Copied from the policy |
 | `status_code` | `text` FK → `claim_statuses` | Current status, kept in step with `sub_status_code` |
 | `sub_status_code` | `text` FK → `claim_sub_statuses` | Current sub-status; `RECEIVED` on creation |
-| `submitted_at` | `timestamptz` | Always set; claims are created on submission (D14) |
 | `closed_at` | `timestamptz` null | Set when settled (approved), rejected or withdrawn |
 | `version` | `int` | Optimistic locking (D13) |
-| `created_by` / `updated_by` | `uuid` FK → `users` | |
 
 Foreign key (`policy_id`, `claimant_id`, `market_code`, `claim_type`) →
 `policies (id, policyholder_id, market_code, claim_type)`. The database then
@@ -297,7 +348,7 @@ If not, the submission is refused with a clear message and no claim is created.
 A policy can have many claims over its life.
 
 Indexes: (`market_code`, `status_code`, `sub_status_code`) for work queues;
-(`claimant_id`, `submitted_at desc`) for "my claims"; (`policy_id`, `incident_at`)
+(`claimant_id`, `created_at desc`) for "my claims" (a claim's `created_at` is its submission time, since there are no drafts); (`policy_id`, `incident_at`)
 for spotting duplicate claims.
 
 **`claim_number_sequences`**: (`market_code`, `claim_type`, `year`) PK, `last_value int`.
@@ -342,7 +393,7 @@ per `PROPERTY` claim). The property itself comes from the policy.
 | `WITHDRAWN` | `WITHDRAWN_BY_CLAIMANT` | |
 
 `FRAUD_SUSPECTED` is shown to the claimant only as "Rejected"; its reason
-text comes from the template, not the sub-status name.
+text comes from the email wording in the code, not the sub-status name.
 
 **`claim_status_transitions`**: the only moves the system allows. Creating a
 claim isn't a transition: it always starts in `RECEIVED`, and the
@@ -380,9 +431,7 @@ Example rows:
 | `claim_id` | `uuid` FK → `claims` | |
 | `assignee_id` | `uuid` FK → `users` | |
 | `assignment_role` | `text` FK → `roles` | `REVIEWER`, `SURVEYOR` or `SUPERVISOR` (for approvals above a reviewer's limit); one active person per role |
-| `assigned_by` | `uuid` FK → `users` | Same as `assignee_id` when picked up from the queue |
 | `assignment_type` | `text` | `PICKED_UP`, `ASSIGNED`, `REASSIGNED` |
-| `assigned_at` | `timestamptz` | |
 | `ended_at` | `timestamptz` null | Null = still active |
 | `end_reason` | `text` null | `RELEASED`, `REASSIGNED`, `COMPLETED`, `USER_DEACTIVATED` |
 | `note` | `text` null | Required for `REASSIGNED` |
@@ -398,6 +447,10 @@ at most one active person per role on a claim.
   The new assignee must hold that role in that market, and a reason is required.
 - **Reassignment in the database:** the old row gets `ended_at` and
   `end_reason = 'REASSIGNED'`, and a new row is inserted. Rows are never overwritten.
+- **Reading an assignment row:** `created_by` is who made the assignment (the
+  assignee themselves when picked up from the queue), and `created_at` is when.
+  `updated_by` on an ended row is who ended it, for example the supervisor who
+  reassigned it.
 
 **`claim_events`**: the append-only trail. One row for anything that happens to
 the claim, written in the same transaction as the change.
@@ -407,16 +460,16 @@ the claim, written in the same transaction as the change.
 | `id` | `uuid` PK | uuidv7, so rows sort in time order |
 | `claim_id` | `uuid` FK → `claims` | |
 | `event_type` | `text` | `SUBMITTED`, `STATUS_CHANGED`, `PICKED_UP`, `RELEASED`, `REASSIGNED`, `DOCUMENT_REQUESTED`, `DOCUMENT_UPLOADED`, `SURVEY_SCHEDULED`, `SURVEY_COMPLETED`, `CLAIM_APPROVED`, `APPROVAL_REFUSED_OVER_LIMIT`, `NOTE_ADDED`, `NOTIFICATION_SENT`, `AMOUNT_CHANGED` |
-| `actor_id` | `uuid` FK → `users` null | Null for system actions |
-| `actor_type` | `text` | `CLAIMANT`, `STAFF`, `SYSTEM` |
 | `from_sub_status` / `to_sub_status` | `text` null | For status changes |
 | `from_assignee_id` / `to_assignee_id` | `uuid` null | For pick-up, release, reassign |
 | `reason` | `text` null | |
 | `details` | `jsonb` null | Anything else, e.g. requested document types, amounts, the approval limit applied |
 | `visible_to_claimant` | `boolean` | Drives the claimant's timeline |
-| `occurred_at` | `timestamptz` | |
 
-Index: (`claim_id`, `occurred_at`). Enforced append-only: the application's
+Who did it and when are `created_by` and `created_at`; the actor's `user_type`
+tells whether it was the claimant, staff or the system.
+
+Index: (`claim_id`, `created_at`). Enforced append-only: the application's
 database user gets no `UPDATE` or `DELETE` on this table.
 
 From these two tables you can answer, for any claim:
@@ -431,27 +484,28 @@ From these two tables you can answer, for any claim:
 **`claim_documents`**: `id`, `claim_id`, `document_type` (`PHOTO`, `POLICE_REPORT`,
 `REPAIR_QUOTE`, `INVOICE`, `OWNERSHIP_PROOF`, `SURVEY_REPORT`, `OTHER`),
 `file_name`, `content_type`, `size_bytes`, `storage_key` (the file itself lives in
-object storage, not the database), `checksum_sha256`, `uploaded_by`, `uploaded_at`.
+object storage, not the database), `checksum_sha256`. The uploader and upload time
+are `created_by` and `created_at`.
 
 **`document_requests`**: the "additional documents required" step.
-`id`, `claim_id`, `document_type`, `instructions`, `requested_by`, `requested_at`,
-`due_at`, `fulfilled_document_id` (FK → `claim_documents`, null until uploaded),
+`id`, `claim_id`, `document_type`, `instructions`, `due_at`, `fulfilled_document_id` (FK → `claim_documents`, null until uploaded),
 `fulfilled_at`, `status` (`OPEN`, `FULFILLED`, `CANCELLED`). When every open
-request is fulfilled, the claim moves to `DOCUMENTS_RECEIVED`.
+request is fulfilled, the claim moves to `DOCUMENTS_RECEIVED`. Who asked and
+when are `created_by` and `created_at`.
 
 **`claim_surveys`**: surveyor visits.
 `id`, `claim_id`, `surveyor_id`, `scheduled_at`, `location`, `completed_at`,
 `findings`, `assessed_amount numeric(18,2)`, `report_document_id` (FK → `claim_documents`).
 
 **`claim_notes`**: internal staff notes, never shown to claimants.
-`id`, `claim_id`, `author_id`, `body`, `created_at`.
+`id`, `claim_id`, `body`. The author is `created_by`.
 
 ### 4.8 Notifications (D9)
 
-**`notification_templates`**: one English template per event (D17).
-`event_code` (`CLAIM_SUBMITTED`, `DOCUMENTS_REQUIRED`, `CLAIM_SETTLED`, `CLAIM_REJECTED`),
-`channel` (`EMAIL`), `subject`, `body`. Unique (`event_code`, `channel`).
-Placeholders such as the claim number and the amount with its currency are filled in at send time.
+**No email template table (D22).** The four emails (`CLAIM_SUBMITTED`,
+`DOCUMENTS_REQUIRED`, `CLAIM_SETTLED`, `CLAIM_REJECTED`) are written in English
+in the backend code. The claim number, and the amount with its currency, are
+filled in when each email is sent.
 
 **`notifications`**: the outbox, plus a record of what was sent.
 
@@ -461,8 +515,8 @@ Placeholders such as the claim number and the amount with its currency are fille
 | `claim_id` | `uuid` FK | |
 | `recipient_id` | `uuid` FK → `users` | |
 | `recipient_email` | `text` | Copied at send time, in case the user's email changes later |
-| `event_code` | `text` | |
-| `template_id` | `uuid` FK | |
+| `event_code` | `text` | `CLAIM_SUBMITTED`, `DOCUMENTS_REQUIRED`, `CLAIM_SETTLED`, `CLAIM_REJECTED` |
+| `subject` | `text` | The subject line actually sent, kept as a record |
 | `status` | `text` | `PENDING`, `SENT`, `FAILED` |
 | `attempts` | `smallint` | |
 | `next_attempt_at` | `timestamptz` | Retry with back-off |

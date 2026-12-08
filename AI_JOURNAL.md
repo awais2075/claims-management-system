@@ -27,6 +27,12 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 19 | 2026-12-08 14:10 | Go with SG, MY, HK, TH, ID, PH; currency only | Accepted | |
 | 20 | 2026-12-08 14:14 | Decide remaining questions: one DB, supervisor reassigns, settled = approved, pre-seeded accounts, plain per-role limits | Accepted | |
 | 21 | 2026-12-08 14:16 | Commit and push the design doc | Accepted | |
+| 22 | 2026-12-08 14:21 | Use created_at/updated_at/created_by/updated_by everywhere; SYSTEM for seed data | Challenged | Inconsistent column names (ended_at, occurred_at, assigned_at, sent_at); every table should have the same created_at, updated_at, created_by, updated_by, with seed data set by system |
+| 23 | 2026-12-08 14:27 | Share an ERD | Accepted | |
+| 24 | 2026-12-08 14:28 | Why 27 tables? | Updated | |
+| 25 | 2026-12-08 14:30 | Drop email templates; what can claim types be? | Accepted | |
+| 26 | 2026-12-08 14:32 | Claim types and sub-types from configuration (.yaml); remove the tables | Challenged | Claim types and sub-types (loss causes) can be picked up from configuration (.yaml), so no tables are needed |
+| 27 | 2026-12-08 14:34 | Commit the design changes; remove erd.md | Accepted | |
 
 ## Entries
 
@@ -240,5 +246,78 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 **Request:** "commit and push the design doc"
 
 **What was done:** Committed `docs/db-design.md`, this journal (entries #12 to #21) and the removal of `docs/.gitkeep` as "Add database design for the claims management portal", and pushed to `origin/main`. The untracked root `pom.xml` was again left out; it's still undecided.
+
+**Outcome:** Accepted.
+
+### 22. Standard audit columns — 2026-12-08 14:21
+
+**Request:** "I can see ended_at, occured_at, assigned_at, assigned, send_at why can't we have created_at, updated_at, created_by, updated_by on preseeding we can put updated_by, created_by system"
+
+**Challenge:** The user challenged the assistant's design. Tables used different names for who did what and when (`ended_at`, `occurred_at`, `assigned_at`, `sent_at`), and there were no standard audit columns. The user wanted `created_at`, `updated_at`, `created_by` and `updated_by` on every table, with seed data recorded as created and updated by system.
+
+**Answer given:** Agreed. The design mixed audit-style columns with business timestamps. Some, like `assigned_at` and `occurred_at`, were really just `created_at` under another name, while others mean something different. For example, `sent_at` is when an email actually went out, not when the row was queued.
+
+**What was done in `docs/db-design.md`:**
+- **D21:** every table gets `created_at`, `updated_at`, `created_by` and `updated_by` (all not null), filled in by Spring Data JPA auditing through a shared base entity.
+- Added a built-in `SYSTEM` user (new `user_type` `SYSTEM`, fixed id, can't sign in). It's the author of seed data, as the user suggested, and also of automatic actions such as the email worker. That way `created_by` is never null.
+- Dropped columns that only repeated the audit columns: `staff_market_roles.granted_at/by`, `claims.submitted_at`, `claim_assignments.assigned_at/by`, `claim_events.occurred_at/actor_id/actor_type`, `claim_documents.uploaded_at/by`, `document_requests.requested_at/by` and `claim_notes.author_id`.
+- Kept columns with their own meaning: `ended_at`, `sent_at`, `approved_at/by`, `closed_at`, `incident_at`, `scheduled_at`, `completed_at`, `fulfilled_at`, `due_at`, `next_attempt_at` and `last_login_at`.
+- Explained how to read an assignment row: `updated_by` on an ended row is who ended it.
+
+**Outcome:** Challenged. The user's correction was adopted in full.
+
+### 23. ERD — 2026-12-08 14:27
+
+**Request:** "also share an ERD"
+
+**What was done:**
+- Added `docs/erd.md`: five Mermaid ER diagrams, which GitHub renders. An overview of all 27 tables with their relationships, then four area views with columns and keys: users and access, policies and claims, workflow and trail, documents and emails. The audit columns are noted once rather than drawn on every table. Linked it from `docs/db-design.md`.
+- Published the same diagrams as a private claude.ai page, "Claims Portal ERD", with tabs, zoom and a key to the line symbols: https://claude.ai/artifact/E2SfXqHCZGxH6gvzGUBfLB
+
+**Not checked:** two attempts to check the diagrams locally were blocked by the permission system: rendering with Chrome with its sandbox off, and installing Mermaid from npm to parse them. The diagrams haven't been confirmed to render. If one fails, the page shows the error and the source.
+
+**Outcome:** Accepted.
+
+### 24. Why 27 tables — 2026-12-08 14:28
+
+**Request:** "why we have 27 tables ?"
+
+**Answer given:** Broke the 27 down. 12 hold real business data (users, policies and their two asset tables, claims and their two detail tables, assignments, events, documents, document requests, surveys). 4 are processing records (notes, notifications, staff market roles, claim number sequences). 11 are small lookup and configuration tables (markets, claim types, loss causes, roles, permissions, role permissions, approval limits, statuses, sub-statuses, transitions, email templates). Most of the count comes from rules kept as data (D6) and from splitting motor and property into their own tables (D4, D15). Listed tables that could be dropped, folded or moved into code, with the trade-off for each. That could bring it to about 19 to 21.
+
+**Outcome:** Updated. The user dropped email templates (#25); the other suggested cuts are still undecided.
+
+### 25. No email templates; claim types — 2026-12-08 14:30
+
+**Request:** "email templates are not required, also what can be claim types ?"
+
+**What was done:** Removed `notification_templates` (D22). The four emails are now written in English in the backend code. `notifications` dropped `template_id` and gained `subject`, the subject actually sent, kept as a record. Updated D17, the fraud wording note, the ERD (`docs/erd.md`, now 26 tables) and the ERD page (republished).
+
+**Answer given on claim types:** In this design a claim type is the line of business, so there are only two values: `MOTOR` and `PROPERTY`, as scoped. The "what happened" variety lives in `loss_causes`, per type. Gave example causes for each and noted that with only two fixed values, `claim_types` could be a Java enum rather than a table, as suggested in #24.
+
+**Outcome:** Accepted (email templates removed). The claim-types suggestion was challenged in #26.
+
+### 26. Claim types and loss causes from configuration — 2026-12-08 14:32
+
+**Request:** "claim type and sub types can be picked up from configurtion .yaml so remove it", then "and add this as a challenge and reason;"
+
+**Challenge:** The assistant had proposed keeping `loss_causes` as a table and making `claim_types` a Java enum (#25). The user challenged this: both claim types and their sub-types (loss causes) can come from a configuration `.yaml`, so neither needs a table.
+
+**User's reason:** Claim types and sub-types (loss causes) can be picked up from configuration (.yaml), so no tables are needed.
+
+**What was done in `docs/db-design.md`:**
+- Added D23. Removed `claim_types` and `loss_causes`, replaced by a `claims.types` section in `application.yml`, with each type's short code for claim numbers and its loss causes with display names. The cause lists are the examples from #25.
+- `claim_type` and `loss_cause` columns are now plain `text`, checked by the service against the configuration. `claim_type` keeps a database check (`MOTOR`, `PROPERTY`) because the motor and property tables depend on exactly those two values.
+- Noted the rule: never remove or rename a loss cause that claims already use.
+- Updated `docs/erd.md` and republished the ERD page. Now 24 tables (completed at 2026-12-08 14:33).
+
+**Trade-off noted:** the database can no longer reject an invalid loss cause; only the service checks it.
+
+**Outcome:** Challenged. The user's approach was adopted.
+
+### 27. Commit design changes, drop erd.md — 2026-12-08 14:34
+
+**Request:** "okay, now commit this (also remove the erd.md) - add meaning full commit text"
+
+**What was done:** Deleted `docs/erd.md`, which was never committed, and removed its link from `docs/db-design.md`. The overview diagram in `db-design.md` section 3 stays. The published ERD page (https://claude.ai/artifact/E2SfXqHCZGxH6gvzGUBfLB) was not touched. Committed `docs/db-design.md` and this journal (entries #22 to #27) locally. Not pushed, since the user asked only to commit. The root `pom.xml` was left out again.
 
 **Outcome:** Accepted.
