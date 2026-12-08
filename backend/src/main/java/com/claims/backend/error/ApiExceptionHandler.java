@@ -1,12 +1,16 @@
 package com.claims.backend.error;
 
 import java.util.LinkedHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -16,6 +20,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 /** Turns errors into RFC 9457 problem responses (application/problem+json). */
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     @ExceptionHandler(NotFoundException.class)
     ProblemDetail notFound(NotFoundException ex) {
@@ -40,6 +46,25 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         var problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
         problem.setTitle("Request breaks a business rule");
         problem.setProperty("code", ex.getCode());
+        return problem;
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    ProblemDetail conflict(ConflictException ex) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Conflicts with the current state");
+        problem.setProperty("code", ex.getCode());
+        return problem;
+    }
+
+    /** Someone else changed the same record at the same moment; the client can reload and retry. */
+    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, DataIntegrityViolationException.class})
+    ProblemDetail concurrentChange(RuntimeException ex) {
+        log.info("Refused a conflicting change: {}", ex.getClass().getSimpleName());
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+            "This was changed by someone else at the same time. Reload and try again.");
+        problem.setTitle("Conflicts with the current state");
+        problem.setProperty("code", "CONCURRENT_CHANGE");
         return problem;
     }
 

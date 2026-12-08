@@ -1,0 +1,7 @@
+package com.claims.backend.repository;
+
+import com.claims.backend.model.ApprovalLimit;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface ApprovalLimitRepository extends JpaRepository<ApprovalLimit, String> {
+}

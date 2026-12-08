@@ -6,23 +6,18 @@ import com.claims.backend.dto.response.ClaimResponse;
 import com.claims.backend.error.BusinessRuleException;
 import com.claims.backend.error.NotFoundException;
 import com.claims.backend.model.Claim;
-import com.claims.backend.model.ClaimEvent;
 import com.claims.backend.model.MotorClaimDetails;
-import com.claims.backend.model.Notification;
 import com.claims.backend.model.Policy;
 import com.claims.backend.model.PropertyClaimDetails;
 import com.claims.backend.model.User;
 import com.claims.backend.model.enums.ClaimEventType;
 import com.claims.backend.model.enums.NotificationEvent;
-import com.claims.backend.model.enums.NotificationStatus;
 import com.claims.backend.model.enums.PolicyStatus;
 import com.claims.backend.model.enums.UserStatus;
 import com.claims.backend.model.enums.UserType;
-import com.claims.backend.repository.ClaimEventRepository;
 import com.claims.backend.repository.ClaimNumberGenerator;
 import com.claims.backend.repository.ClaimRepository;
 import com.claims.backend.repository.MotorClaimDetailsRepository;
-import com.claims.backend.repository.NotificationRepository;
 import com.claims.backend.repository.PolicyRepository;
 import com.claims.backend.repository.PropertyClaimDetailsRepository;
 import com.claims.backend.repository.UserRepository;
@@ -53,15 +48,14 @@ public class ClaimService {
     private final ClaimRepository claims;
     private final MotorClaimDetailsRepository motorDetails;
     private final PropertyClaimDetailsRepository propertyDetails;
-    private final ClaimEventRepository events;
-    private final NotificationRepository notifications;
+    private final ClaimLifecycle lifecycle;
     private final ClaimNumberGenerator claimNumbers;
     private final ClaimsProperties properties;
     private final Clock clock;
 
     public ClaimService(CurrentUser currentUser, UserRepository users, PolicyRepository policies, ClaimRepository claims,
                         MotorClaimDetailsRepository motorDetails, PropertyClaimDetailsRepository propertyDetails,
-                        ClaimEventRepository events, NotificationRepository notifications,
+                        ClaimLifecycle lifecycle,
                         ClaimNumberGenerator claimNumbers, ClaimsProperties properties, Clock clock) {
         this.currentUser = currentUser;
         this.users = users;
@@ -69,8 +63,7 @@ public class ClaimService {
         this.claims = claims;
         this.motorDetails = motorDetails;
         this.propertyDetails = propertyDetails;
-        this.events = events;
-        this.notifications = notifications;
+        this.lifecycle = lifecycle;
         this.claimNumbers = claimNumbers;
         this.properties = properties;
         this.clock = clock;
@@ -112,8 +105,11 @@ public class ClaimService {
         claims.save(claim);
 
         saveDetails(claim.getId(), request);
-        recordSubmitted(claim.getId());
-        queueSubmittedEmail(claim, claimant, now);
+        lifecycle.record(claim.getId(), ClaimEventType.SUBMITTED, e -> {
+            e.setToSubStatus(SUB_STATUS_RECEIVED);
+            e.setVisibleToClaimant(true);
+        });
+        lifecycle.queueEmail(claim, NotificationEvent.CLAIM_SUBMITTED);
 
         log.info("Claim {} submitted on policy {} by user {}", claimNumber, policy.getPolicyNumber(), claimant.getId());
         return new ClaimResponse(claim.getId(), claimNumber, STATUS_SUBMITTED, claim.getClaimType(),
@@ -187,29 +183,5 @@ public class ClaimService {
             details.setEmergencyRepairsDone(p.emergencyRepairsDone());
             propertyDetails.save(details);
         }
-    }
-
-    /** First entry in the append-only trail (D7). */
-    private void recordSubmitted(UUID claimId) {
-        var event = new ClaimEvent();
-        event.setClaimId(claimId);
-        event.setEventType(ClaimEventType.SUBMITTED);
-        event.setToSubStatus(SUB_STATUS_RECEIVED);
-        event.setVisibleToClaimant(true);
-        events.save(event);
-    }
-
-    /** Queued in the outbox (D9); a sender job delivers it. */
-    private void queueSubmittedEmail(Claim claim, User claimant, Instant now) {
-        var email = new Notification();
-        email.setClaimId(claim.getId());
-        email.setRecipientId(claimant.getId());
-        email.setRecipientEmail(claimant.getEmail());
-        email.setEventCode(NotificationEvent.CLAIM_SUBMITTED);
-        email.setSubject("We've received your claim " + claim.getClaimNumber());
-        email.setStatus(NotificationStatus.PENDING);
-        email.setAttempts((short) 0);
-        email.setNextAttemptAt(now);
-        notifications.save(email);
     }
 }

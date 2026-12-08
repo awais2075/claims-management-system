@@ -52,6 +52,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 44 | 2026-12-08 15:43 | Commit and push sign-in, claims API and Keycloak removal | Accepted | |
 | 45 | 2026-12-08 15:55 | Use Spring Security's authentication for sign-in instead of a hand-written check | Challenged | Sign-in should use Spring Security's standard authentication (AuthenticationManager, UserDetailsService, DaoAuthenticationProvider) rather than custom password-checking code |
 | 46 | 2026-12-08 15:57 | Explain /api/auth/me; commit and push Spring Security sign-in | Accepted | |
+| 47 | 2026-12-08 16:17 | All REST endpoints for the claim flow and the frontend | Accepted | |
+| 49 | 2026-12-08 16:47 | Logging and metrics in the backend | Accepted | |
 
 ## Entries
 
@@ -710,3 +712,95 @@ Shown live with curl (valid 200, no token 401, tampered 401 with the reason). To
 **What was done:** Committed #45 and #46 (sign-in through Spring Security) and pushed to `origin/main`. The root `pom.xml` was left out again.
 
 **Outcome:** Accepted.
+
+### 47. All REST endpoints — 2026-12-08 16:17
+
+**Request:** "add all the rest api endpoints; required for the whole flow; also the endpoints required for frontend application"
+
+**What was done:** 35 endpoints in total, 31 of them new, following the design's rules (D2 to D9, D16, D24). No new tables.
+- **Sign-in:** `refresh` (a new token with current roles) and `change-password` (checks the current password through Spring Security; a wrong one gets 422, not 401).
+- **Frontend start-up:**
+  - `GET /api/reference`: markets, claim types and loss causes, statuses, document types; sub-statuses, rejection reasons and roles for staff only.
+  - `GET /api/dashboard`: counts by status; for staff also "mine" and the queue size.
+- **Claimants:** `GET /api/policies` (with vehicle or property), claim list and detail, `timeline` (plain words, nothing internal), `withdrawal`, document upload and download.
+- **Staff:**
+  - claim list with filters (`status`, `subStatus`, `market`, `claimType`, `assignment=MINE|UNASSIGNED`, `q`, `sort`, paging);
+  - full `events` trail and `assignments` history;
+  - `actions` (what you can do now, for the frontend's buttons);
+  - `pick-up`, `release`, `reassignment`, `transitions`, `document-requests`, `approval`, `surveys` (schedule and complete), `notes`;
+  - `GET /api/staff` (people in a role and market, with workload).
+- **Admins:** list and view users, set status (locking or deactivating releases the person's claims), and replace roles in the markets they manage (claims in a lost role go back to the queue).
+
+**How it's built:**
+- `ClaimLifecycle` holds the workflow rules in one place. A status move needs the transition's permission in the claim's market, and the person must be working on the claim unless they supervise the market (`CLAIM_REASSIGN`). Required reasons are enforced. A final status sets `closed_at` and ends assignments. Leaving the survey stage ends the surveyor's assignment. Each move writes `STATUS_CHANGED` (shown to the claimant when their status changes) and the transition's email.
+- **`Actor` and `AccessService`:** roles and permissions per market are read from the database on each request, so an admin's changes and account locks apply at once, not at the next sign-in.
+- **Claimants never get** the sub-status, assignees, staff names, notes, the full trail, or the reason for a suspected-fraud rejection.
+- **Approval:** the approver's highest limit among their roles in the market. Above it, `APPROVAL_REFUSED_OVER_LIMIT` is committed to the trail and the API returns 422. It also refuses amounts above the policy's sum insured.
+- **Documents:** stored on local disk (`DOCUMENTS_DIR`) under app-made keys, with a SHA-256 checksum. Content types are limited to PDF, JPEG, PNG, HEIC and WebP, 10 MB. Claimants see only their own uploads.
+- **Emails:** `NotificationSender` sends the outbox every 15 seconds, with retry back-off (1, 2, 4, 8 minutes, then FAILED after 5 tries). Bodies are written in English in code (D22). `LoggingEmailSender` writes them to the log until SMTP is configured.
+- **Frontend support:** CORS for `http://localhost:4200` (`CORS_ALLOWED_ORIGINS`), and a bearer scheme in OpenAPI so Swagger shows Authorize.
+- **Errors:** 409 for conflicts (`ALREADY_ASSIGNED`, `CLAIM_CLOSED`, `NOT_ASSIGNED`, concurrent changes).
+- **Code:** packages by layer, `var`, and repositories only (#41). Claim submission now writes its trail and email through `ClaimLifecycle`.
+
+**Assistant's choices, for review:**
+- **Row locks instead of optimistic retries:** each action takes a row lock on the claim (`SELECT … FOR UPDATE`) rather than relying only on the `version` check (D13).
+- **Who may move a claim:** only the people working on it, or a supervisor.
+- **Pick-up role:** defaults to what the claim needs next.
+- **Receiving a claim:** picking up or assigning a RECEIVED claim moves it to UNDER_REVIEW.
+- **Rejecting:** goes through the generic `transitions` endpoint.
+- **Documents:** claimants see only what they uploaded.
+- **Out of scope:** admin user creation and password reset (D19).
+
+**Tested:**
+- `./mvnw verify`: 38 tests pass.
+  - **The full flow** (`ClaimLifecycleFlowTest`): db-design §5 end to end with six real sign-ins. Submit, pick-up and a second pick-up refused, document request, upload and download, survey, the reviewer's approval refused over the limit, reassignment, the supervisor's approval, the trail, the assignment history, the claimant's timeline, and three emails sent.
+  - **Rules and access** (`ClaimRulesAndAccessTest`, 12): rejection needs a reason; fraud is hidden from the claimant; dedicated endpoints are enforced; only the assignee or a supervisor can move a claim; withdrawal; release; market and ownership isolation; notes are staff-only; dashboard, reference, policies and staff list; an admin lock blocks the token at once, and roles update; refresh and change-password; CORS (allowed origin 200, other origin 403).
+- **Live with curl:** the full flow on `SG-MOT-2026-000010`, every step as expected. The three emails were sent by the job and appear in the log. The 35 endpoints are listed from `/v3/api-docs`.
+
+**Also:**
+- Surefire keeps test uploads under `target/`, and `backend/data/` is gitignored.
+- One earlier test now accepts PENDING or SENT for the submission email, since the job may already have sent it.
+- `README.md` has an "All endpoints" section.
+
+**Outcome:** Accepted. Not committed.
+
+### 49. Logging and metrics — 2026-12-08 16:47
+
+**Request:** "add logging and metrics in the backend"
+
+**What was done:** a new package, `observability`.
+- **Request id:** `RequestLoggingFilter` gives each request an id: the caller's `X-Request-Id` if it's 8–64 safe characters, otherwise a UUID. The id is returned in the response header and put in the MDC.
+- **Access log:** the same filter writes one access-log line per API call (`com.claims.backend.access`) with the method, path, status and time. Server errors are logged at WARN. Query strings aren't logged. Actuator calls are skipped.
+- **User id:** `UserLoggingFilter` runs in the security chain after the token check and adds the user id to the MDC.
+- **Plain-text logs:** each line now reads `[requestId userId]` (`logging.pattern.correlation`).
+- **JSON logs:** `LOG_FORMAT=ecs` puts the ids and the key-value fields (`http.*`, `url.path`, `claim.*`) in each JSON line.
+- **`ClaimMetrics`:** one hook in `ClaimLifecycle.record` covers every trail event, and `move` covers transitions and time to close. Separate hooks cover approved amounts, document sizes, sign-ins and refused tokens (`AuthenticationEventsListener`), and email delivery (`NotificationSender`).
+  - Everything is recorded only after the transaction commits (`AfterCommit`).
+  - The claim event log (`com.claims.backend.events`) writes one line per trail entry.
+- **`BacklogMetrics`:** a job every 30 s fills the gauges: open claims per market and stage (zeros included), the pick-up queue per market, the oldest open claim's age, and the email outbox. It uses one grouped query, `ClaimRepository.countOpenByMarketAndStage`, plus `NotificationRepository.countByStatus`.
+- **Settings:** a latency histogram for `http.server.requests`, and the backlog refresh interval (`METRICS_BACKLOG_REFRESH`). CORS allows and exposes `X-Request-Id`.
+- **README:** a new "Logging and metrics" section with the full metric list.
+
+**Assistant's choices, for review:**
+- **Tags:** codes only (market, type, stage, outcome), never ids, names or amounts. This keeps the number of series small and personal data out of monitoring.
+- **Logs:** ids and claim numbers only, never emails or names.
+- **Gauges:** counted on a schedule rather than at each scrape, so a scraper never adds database load per request.
+- **Endpoint access:** `/actuator/prometheus` stays open for the scraper, as it was before. In production it should be on a separate management port or network.
+- **No tracing:** distributed tracing (OpenTelemetry) is not added. The request id covers this single service.
+
+**Tested:**
+- **`ObservabilityTest` (3):**
+  - The caller's request id is echoed back and logged with the user.
+  - An unsafe id (one containing a line break) is replaced and never logged.
+  - Unauthenticated calls are logged without a user.
+  - Submit, pick-up and withdraw are counted, a refused move is not, and the time to close is recorded.
+  - The trail lines are in the log.
+  - The backlog gauges include zero rows.
+- **Full suite:** `./mvnw verify` passes 42 tests.
+- **Live:**
+  - The browser flow (claim `SG-MOT-2026-000015`) produced the claim event log for the whole story, with request and user ids on every line.
+  - `/actuator/prometheus` showed the expected values: 8 transitions, one approval refused over the limit, SGD 8,000 approved, time to close, 3 emails sent, 12 claims waiting in SG, and an outbox of 0.
+  - With `LOG_FORMAT=ecs`, the JSON lines carry `requestId`, `userId`, `http.*`, `url.path` and `claim.*`.
+- **Fixed during the live check:** the currency had been put into the metric name. It's now only the `currency` tag.
+
+**Outcome:** Accepted. Not committed.

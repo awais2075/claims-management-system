@@ -1,0 +1,10 @@
+package com.claims.backend.dto.request;
+
+import jakarta.validation.constraints.Future;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.OffsetDateTime;
+
+public record ScheduleSurveyRequest(@NotNull @Future OffsetDateTime scheduledAt, @NotBlank @Size(max = 500) String location) {
+}

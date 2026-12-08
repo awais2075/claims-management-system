@@ -98,9 +98,10 @@ class ClaimControllerTest {
             .isOne();
         assertThat(jdbc.queryForList("SELECT event_type FROM claim_events WHERE claim_id = ?", String.class, id))
             .containsExactly("SUBMITTED");
-        assertThat(jdbc.queryForMap("SELECT event_code, status, recipient_email FROM notifications WHERE claim_id = ?", id))
-            .containsEntry("event_code", "CLAIM_SUBMITTED").containsEntry("status", "PENDING")
-            .containsEntry("recipient_email", "claimant.sg@example.com");
+        // The email job may already have sent it.
+        var email = jdbc.queryForMap("SELECT event_code, status, recipient_email FROM notifications WHERE claim_id = ?", id);
+        assertThat(email).containsEntry("event_code", "CLAIM_SUBMITTED").containsEntry("recipient_email", "claimant.sg@example.com");
+        assertThat(email.get("status")).isIn("PENDING", "SENT");
     }
 
     @Test

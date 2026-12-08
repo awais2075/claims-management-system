@@ -9,4 +9,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface StaffMarketRoleRepository extends JpaRepository<StaffMarketRole, StaffMarketRoleId> {
 
     List<StaffMarketRole> findByUserId(UUID userId);
+
+    List<StaffMarketRole> findByMarketCodeAndRoleCode(String marketCode, String roleCode);
 }

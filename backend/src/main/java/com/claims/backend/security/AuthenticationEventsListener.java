@@ -1,5 +1,6 @@
 package com.claims.backend.security;
 
+import com.claims.backend.observability.ClaimMetrics;
 import com.claims.backend.repository.UserRepository;
 import java.time.Clock;
 import org.slf4j.Logger;
@@ -23,10 +24,12 @@ public class AuthenticationEventsListener {
     private static final Logger log = LoggerFactory.getLogger(AuthenticationEventsListener.class);
 
     private final UserRepository users;
+    private final ClaimMetrics metrics;
     private final Clock clock;
 
-    public AuthenticationEventsListener(UserRepository users, Clock clock) {
+    public AuthenticationEventsListener(UserRepository users, ClaimMetrics metrics, Clock clock) {
         this.users = users;
+        this.metrics = metrics;
         this.clock = clock;
     }
 
@@ -36,6 +39,7 @@ public class AuthenticationEventsListener {
         if (event.getAuthentication().getPrincipal() instanceof ClaimsUserDetails user) {
             users.updateLastLoginAt(user.getId(), clock.instant());
             log.info("User {} signed in", user.getId());
+            metrics.signIn("SUCCESS", "none");
         }
     }
 
@@ -55,8 +59,10 @@ public class AuthenticationEventsListener {
         }
         if (event.getAuthentication() instanceof UsernamePasswordAuthenticationToken) {
             log.info("Sign-in refused: {}", exception.getClass().getSimpleName());
+            metrics.signIn("REFUSED", exception.getClass().getSimpleName());
         } else {
             log.info("Token refused: {}", exception.getMessage());
+            metrics.tokenRefused();
         }
     }
 }

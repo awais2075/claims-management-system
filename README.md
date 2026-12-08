@@ -137,3 +137,73 @@ Send `motor` for a motor policy, or `property` (`damagedItems`, `habitable`,
 Each new claim starts as `SUBMITTED / RECEIVED`, with a `SUBMITTED` trail entry and a
 queued `CLAIM_SUBMITTED` email.
 
+### All endpoints
+
+Every endpoint except sign-in needs `Authorization: Bearer <token>`. Errors are
+RFC 9457 problem responses; business rule failures carry a `code`. Full details
+and a try-it-out page: http://localhost:8080/swagger-ui.html (sign in with
+`POST /api/auth/login`, then paste the token into **Authorize**).
+
+| Area | Endpoint | Who |
+|------|----------|-----|
+| Sign-in | `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/refresh`, `POST /api/auth/change-password` | Everyone |
+| Start-up data | `GET /api/reference` (markets, claim types and loss causes, statuses, document types; sub-statuses and roles for staff), `GET /api/dashboard` | Everyone |
+| Policies | `GET /api/policies`, `GET /api/policies/{id}` | Claimants (own); staff (their markets) |
+| Claims | `GET /api/claims` (filters: `status`, `subStatus`, `market`, `claimType`, `assignment=MINE\|UNASSIGNED`, `q`, `sort=newest\|oldest`, `page`, `size`), `POST /api/claims`, `GET /api/claims/{id}` | Claimants (own); staff (their markets) |
+| History | `GET /api/claims/{id}/timeline` (claimant's view), `GET /api/claims/{id}/events` (full trail), `GET /api/claims/{id}/assignments` | Timeline: both; the rest: staff |
+| What can I do? | `GET /api/claims/{id}/actions`: the actions open to you now, to show only working buttons | Both |
+| Work on a claim | `POST /api/claims/{id}/pick-up`, `/release`, `/reassignment` (supervisors) | Staff |
+| Move a claim | `POST /api/claims/{id}/transitions` (plain moves and rejections), `/document-requests`, `/approval` (within your limit), `/withdrawal` (claimant) | Per the status rules |
+| Documents | `GET`/`POST /api/claims/{id}/documents` (multipart: `file`, `documentType`; PDF, JPEG, PNG, HEIC, WebP; 10 MB), `GET .../documents/{documentId}/content` | Both |
+| Surveys | `GET`/`POST /api/claims/{id}/surveys`, `POST .../surveys/{surveyId}/completion` | Staff |
+| Notes | `GET`/`POST /api/claims/{id}/notes` | Staff |
+| Staff list | `GET /api/staff?market=SG&role=REVIEWER` (with workload, for reassigning) | Supervisors, admins |
+| Admin | `GET /api/admin/users`, `GET /api/admin/users/{id}`, `PUT .../status`, `PUT .../roles` | Admins, in the markets they manage |
+
+**How the rules are applied:**
+- Status moves follow `claim_status_transitions`. The person needs the move's permission in the claim's market and must be working on the claim, unless they're a supervisor there.
+- One person per role on a claim. Picking up a newly received claim starts its review.
+- Leaving the survey stage ends the surveyor's part. A final status closes the claim and releases everyone.
+- Each action locks the claim row, so two people acting at once are handled in turn; the second gets a clear 409 if the first changed things.
+- Roles and permissions are read from the database on every request, so an admin's changes, and locking or deactivating an account, take effect at once.
+
+**Settings:**
+
+| Variable | Default | What |
+|----------|---------|------|
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Browser origins allowed to call the API (comma-separated) |
+| `DOCUMENTS_DIR` | `./data/documents` | Where uploaded files are kept (local disk; gitignored) |
+| `NOTIFICATIONS_ENABLED` | `true` | The job that sends queued emails every 15 s. Emails are written to the log for now |
+
+### Logging and metrics
+
+**Logs.**
+- **Correlation:** every request gets an id (the caller's `X-Request-Id` if it's 8–64 safe characters, otherwise a new one). It's returned in the `X-Request-Id` response header. Each log line of the request carries `[requestId userId]`, and these are fields in JSON logs.
+- **Access log** (`com.claims.backend.access`): one line per API call with the method, path, status and time. Server errors are logged at WARN. Query strings aren't logged.
+- **Claim event log** (`com.claims.backend.events`): one line per claim trail entry, written once the change is saved, e.g. `Claim SG-MOT-2026-000015 STATUS_CHANGED RECEIVED -> UNDER_REVIEW`.
+- **No personal data:** logs carry ids and claim numbers, never names or emails (except the development email log).
+- **JSON logs:** set `LOG_FORMAT=ecs` (or `logstash`, `gelf`) for one JSON object per line, e.g. in Docker.
+
+**Metrics** at `/actuator/prometheus` (open, for the scraper; `/actuator/metrics` needs a sign-in). Tags are codes only, never ids or names.
+
+| Metric | Type | Tags | What |
+|--------|------|------|------|
+| `claims_events_total` | counter | `type`, `market`, `claim_type` | Every trail event: submitted, picked up, reassigned, documents, surveys, approvals, refusals over limit, emails |
+| `claims_transitions_total` | counter | `market`, `from`, `to` | Status moves |
+| `claims_time_to_close_seconds` | timer (histogram) | `market`, `claim_type`, `outcome` | Time from submission to a final status (settled, rejected, withdrawn) |
+| `claims_approved_amount` | summary | `market`, `currency` | Approved amounts |
+| `claims_documents_size_bytes` | summary | `type` | Uploaded document sizes |
+| `claims_open` | gauge | `market`, `stage` | Open claims per stage (zeros included) |
+| `claims_waiting` | gauge | `market` | Open claims nobody holds for their stage: the pick-up queue |
+| `claims_open_oldest_age_seconds` | gauge | `market` | Age of the oldest open claim |
+| `notifications_outbox` | gauge | `status` | Emails pending or failed |
+| `notifications_delivery_total` | counter | `event`, `outcome` | Email attempts: sent, retry, failed |
+| `auth_signins_total` | counter | `outcome`, `reason` | Password sign-ins, and why they were refused |
+| `auth_tokens_refused_total` | counter | | Expired or invalid tokens |
+| `http_server_requests_seconds` | timer (histogram) | `uri`, `method`, `status` | Spring's API timings, with buckets for p95 and p99 |
+
+- **Recorded after saving:** counters and timers are recorded only after the change is saved, so refused or failed actions aren't counted.
+- **Gauges:** the gauges are recounted from the database every 30 s (`METRICS_BACKLOG_REFRESH`), not on each scrape.
+
+Example: `curl -s localhost:8080/actuator/prometheus | grep ^claims_`
+
