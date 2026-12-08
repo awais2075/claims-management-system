@@ -1,0 +1,51 @@
+<div class="page-head">
+  <h1>My claims</h1>
+  <a class="button primary" routerLink="/my-claims/new">Make a claim</a>
+</div>
+
+@if (dashboard(); as d) {
+  <div class="tiles">
+    <div class="tile"><span>Submitted</span><strong>{{ count('SUBMITTED') }}</strong></div>
+    <div class="tile"><span>In progress</span><strong>{{ count('IN_PROGRESS') }}</strong></div>
+    <div class="tile warn"><span>Needs your action</span><strong>{{ count('ACTION_REQUIRED') }}</strong></div>
+    <div class="tile"><span>Settled</span><strong>{{ count('SETTLED') }}</strong></div>
+  </div>
+}
+
+@if (error()) {
+  <p class="error">{{ error() }}</p>
+}
+
+@if (claims(); as list) {
+  @if (list.length === 0) {
+    <div class="card empty">
+      <p>You have no claims yet.</p>
+      <a class="button primary" routerLink="/my-claims/new">Make your first claim</a>
+    </div>
+  } @else {
+    <table class="table">
+      <thead>
+        <tr><th>Claim</th><th>Type</th><th>What happened</th><th>Submitted</th><th>Claimed</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        @for (c of list; track c.id) {
+          <tr [routerLink]="['/claims', c.id]" class="clickable" [class.attention]="c.status === 'ACTION_REQUIRED'">
+            <td><strong>{{ c.claimNumber }}</strong></td>
+            <td>{{ label(c.claimType) }}</td>
+            <td>{{ label(c.lossCause) }}</td>
+            <td>{{ date(c.submittedAt) }}</td>
+            <td>{{ money(c.claimedAmount, c.currencyCode) }}</td>
+            <td>
+              <app-status [status]="c.status" />
+              @if (c.status === 'ACTION_REQUIRED') {
+                <small class="warn-text">Documents needed</small>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+} @else if (!error()) {
+  <p class="muted">Loading…</p>
+}

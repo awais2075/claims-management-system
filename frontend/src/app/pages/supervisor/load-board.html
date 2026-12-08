@@ -1,0 +1,151 @@
+<div class="page-head">
+  <div>
+    <h1>Claims load</h1>
+    <p class="muted">
+      Every open claim in the market, who's working on it, and for how long.
+      @if (loadedAt()) { Updated {{ loadedAt()!.toLocaleTimeString() }}. }
+    </p>
+  </div>
+  <div class="buttons">
+    @if (auth.supervisedMarkets().length > 1) {
+      <select [ngModel]="market()" (ngModelChange)="changeMarket($event)">
+        @for (m of auth.supervisedMarkets(); track m) { <option [value]="m">{{ m }}</option> }
+      </select>
+    } @else {
+      <span class="pill">{{ market() }}</span>
+    }
+    <button (click)="load()">Refresh</button>
+  </div>
+</div>
+
+@if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+@if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+
+@if (rows(); as list) {
+  <div class="tiles">
+    <button class="tile" [class.on]="isFocus({ kind: 'ALL' })" (click)="setFocus({ kind: 'ALL' })">
+      <span>Open claims</span><strong>{{ stats().open }}</strong>
+    </button>
+    <button class="tile warn" [class.on]="isFocus({ kind: 'WAITING' })" (click)="setFocus({ kind: 'WAITING' })">
+      <span>Waiting to be picked up</span><strong>{{ stats().waiting }}</strong>
+    </button>
+    <button class="tile bad" [class.on]="isFocus({ kind: 'AGEING' })" (click)="setFocus({ kind: 'AGEING' })">
+      <span>Open &gt; {{ ageingDays }} days</span><strong>{{ stats().ageing }}</strong>
+      <small>oldest {{ stats().oldest }} d</small>
+    </button>
+    <button class="tile" [class.on]="isFocus({ kind: 'STAGE', code: 'PENDING_APPROVAL' })"
+            (click)="setFocus({ kind: 'STAGE', code: 'PENDING_APPROVAL' })">
+      <span>Pending approval</span><strong>{{ stats().pendingApproval }}</strong>
+    </button>
+    <div class="tile">
+      <span>With the claimant</span><strong>{{ stats().withClaimant }}</strong>
+    </div>
+  </div>
+  @if (truncated()) {
+    <p class="muted">Showing the oldest {{ list.length }} open claims.</p>
+  }
+
+  <div class="board">
+    <section class="card">
+      <h2>Where claims are</h2>
+      <ul class="bars">
+        @for (s of pipeline(); track s.code) {
+          <li [class.on]="isFocus({ kind: 'STAGE', code: s.code })" (click)="setFocus({ kind: 'STAGE', code: s.code })">
+            <span class="bar-label">{{ s.name }}</span>
+            <span class="bar"><span [style.width.%]="s.width"></span></span>
+            <span class="bar-value">{{ s.count }}
+              @if (s.waiting) { <small class="warn-text">{{ s.waiting }} waiting</small> }</span>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Who has them</h2>
+      @for (group of [
+        { title: 'Reviewers', people: workload().reviewers },
+        { title: 'Surveyors', people: workload().surveyors }
+      ]; track group.title) {
+        <h3>{{ group.title }}</h3>
+        <ul class="bars">
+          @for (p of group.people; track p.id) {
+            <li [class.on]="isFocus({ kind: 'PERSON', id: p.id, name: p.fullName })"
+                (click)="setFocus({ kind: 'PERSON', id: p.id, name: p.fullName })">
+              <span class="bar-label">{{ p.fullName }}</span>
+              <span class="bar person"><span [style.width.%]="p.width"></span></span>
+              <span class="bar-value" title="Here / all markets">
+                {{ p.here }}<small class="muted"> / {{ p.activeClaims }}</small>
+                @if (p.ageing) { <small class="bad-text">{{ p.ageing }} old</small> }
+              </span>
+            </li>
+          } @empty { <li class="muted">Nobody in this role.</li> }
+        </ul>
+      }
+      <small class="muted">Claims held in {{ market() }} / in all markets.</small>
+    </section>
+  </div>
+
+  <section class="card flush">
+    <div class="section-head">
+      <h2>{{ focusLabel() }} <span class="count">{{ visible().length }}</span></h2>
+      @if (focus().kind !== 'ALL') { <button class="link" (click)="setFocus({ kind: 'ALL' })">Show all</button> }
+    </div>
+    @if (visible().length === 0) {
+      <p class="muted pad">No claims here.</p>
+    } @else {
+      <table class="table">
+        <thead>
+          <tr><th>Claim</th><th>Stage</th><th>Age</th><th>Claimed</th><th>Reviewer</th><th>Surveyor</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (c of visible(); track c.id) {
+            <tr [class.attention]="c.waiting">
+              <td><a [routerLink]="['/claims', c.id]"><strong>{{ c.claimNumber }}</strong></a>
+                <br /><small class="muted">{{ label(c.claimType) }} · {{ label(c.lossCause) }}</small></td>
+              <td><app-status [status]="c.status" [name]="label(c.subStatus)" />
+                @if (c.waiting) { <small class="warn-text">needs a {{ label(c.stageRole).toLowerCase() }}</small> }</td>
+              <td><span [class.bad-text]="c.age > ageingDays">{{ c.age }} d</span></td>
+              <td>{{ money(c.claimedAmount, c.currencyCode) }}</td>
+              @for (role of ['REVIEWER', 'SURVEYOR']; track role) {
+                <td>
+                  @for (a of c.assignees ?? []; track a.role) {
+                    @if (a.role === role) { {{ a.fullName }} }
+                  }
+                </td>
+              }
+              <td class="right">
+                <button class="small" [class.primary]="c.waiting" (click)="startReassign(c)">
+                  {{ editing() === c.id ? 'Cancel' : c.waiting ? 'Assign' : 'Reassign' }}
+                </button>
+              </td>
+            </tr>
+            @if (editing() === c.id) {
+              <tr class="editing">
+                <td colspan="7">
+                  <form class="inline-form" (ngSubmit)="reassign(c)">
+                    <select name="role" [(ngModel)]="r.role" (change)="r.assigneeId = ''">
+                      <option value="REVIEWER">Reviewer</option>
+                      <option value="SURVEYOR">Surveyor</option>
+                    </select>
+                    <select name="assignee" [(ngModel)]="r.assigneeId" required>
+                      <option value="" disabled>Give it to…</option>
+                      @for (p of people(r.role); track p.id) {
+                        <option [value]="p.id" [disabled]="p.id === holder(c, r.role)">
+                          {{ p.fullName }} ({{ p.activeClaims }} open){{ p.id === holder(c, r.role) ? ' — current' : '' }}
+                        </option>
+                      }
+                    </select>
+                    <input name="reason" [(ngModel)]="r.reason" placeholder="Reason (in the claim's trail)" required maxlength="2000" />
+                    <button class="primary" [disabled]="busy() || !r.assigneeId || !r.reason.trim()">Save</button>
+                  </form>
+                </td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    }
+  </section>
+} @else if (!error()) {
+  <p class="muted">Loading…</p>
+}

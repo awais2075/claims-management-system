@@ -10,7 +10,7 @@ Claims management system: Spring Boot backend and Angular frontend.
 | `SOLUTION.md` | Solution write-up |
 | `AI_JOURNAL.md` | AI collaboration journal |
 | `docs/` | Diagrams, API notes |
-| `docker-compose.yml` | Local stack |
+| `docker-compose.yml` | Local stack: PostgreSQL and Kafka |
 | `backend/` | Spring Boot service |
 | `frontend/` | Angular app |
 
@@ -18,8 +18,37 @@ Claims management system: Spring Boot backend and Angular frontend.
 
 ### Requirements
 
-- Java 21
-- Docker (for PostgreSQL in tests and local runs)
+- Java 21 (Maven comes with the project: `./mvnw`)
+- Docker (PostgreSQL and Kafka, for local runs and for the tests)
+- Node.js 22 or later, with npm (frontend)
+
+### Quick start
+
+From the repository root, in three terminals:
+
+```bash
+# 1. PostgreSQL and Kafka
+docker compose up -d --wait
+
+# 2. Backend on http://localhost:8080 (creates the schema and sample data on first start)
+cd backend && ./mvnw spring-boot:run
+
+# 3. Frontend on http://localhost:4200
+cd frontend && npm install && npm start
+```
+
+Open http://localhost:4200 and sign in with a [sample account](#sample-accounts), password `Claims#2026`:
+- `claimant.sg@example.com` to make a claim;
+- `reviewer.sg@example.com` or `surveyor.sg@example.com` to work on it;
+- `supervisor.sg@example.com` for the claims load page.
+
+**To stop:** press Ctrl+C in the backend and frontend terminals, then run `docker compose stop`. Data is kept for next time; `docker compose down -v` deletes it.
+
+**If ports are taken:** the backend uses 8080 (`SERVER_PORT`), PostgreSQL 5432 (`DB_PORT`) and Kafka 9092 (`KAFKA_PORT`). If you change the backend port, also change the target in `frontend/proxy.conf.json`.
+
+**Tests:**
+- Backend: `cd backend && ./mvnw verify`. Tests start their own PostgreSQL and Kafka in Docker.
+- Frontend: `cd frontend && npm test`.
 
 ### Database and Kafka
 
@@ -31,11 +60,11 @@ docker compose stop             # stop, keeping the data
 docker compose down -v          # remove the containers and delete the data
 ```
 
+PostgreSQL listens on `localhost:5432` with database, user and password `claims`.
+Override them with `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` and `DB_PORT`.
+
 Kafka (one node, KRaft mode) listens on `localhost:9092` for the backend, and on
 `kafka:29092` for other containers. Override the host port with `KAFKA_PORT`.
-
-It listens on `localhost:5432` with database, user and password `claims`.
-Override them with `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` and `DB_PORT`.
 
 #### Sample accounts
 
@@ -57,7 +86,7 @@ testing that claims on inactive policies are refused.
 
 ### Backend
 
-From `backend/`, with the database running:
+From `backend/`, with PostgreSQL and Kafka running (`docker compose up -d --wait`):
 
 ```bash
 ./mvnw spring-boot:run   # run the app on http://localhost:8080
@@ -65,7 +94,8 @@ From `backend/`, with the database running:
 ```
 
 For a quick throwaway run without Docker Compose, `./mvnw spring-boot:test-run`
-starts the app with a temporary database that is deleted when it stops.
+starts the app with a temporary PostgreSQL and Kafka, deleted when it stops.
+To run without Kafka, set `NOTIFICATIONS_TRANSPORT=direct` (see [Emails through Kafka](#emails-through-kafka)).
 
 | URL | What it is |
 |-----|------------|
@@ -77,7 +107,25 @@ Set `LOG_FORMAT=ecs` (or `logstash`) to switch console logs to JSON.
 
 ### Frontend
 
-_To be written once the Angular app exists._
+Angular 22 in `frontend/`. Needs Node.js 22 or later, and the backend running on port 8080.
+
+```bash
+cd frontend
+npm install
+npm start          # http://localhost:4200; /api calls are proxied to the backend
+npm test           # unit tests (Vitest)
+npm run build      # production build in frontend/dist/
+```
+
+Sign in with one of the sample accounts (password `Claims#2026`). The sign-in page lists them under "Sample accounts".
+
+| Who | Starts on | What they can do |
+|-----|-----------|------------------|
+| Claimant | **My claims** | See their claims and what each needs. **Make a claim**: pick a policy, then say what happened, with motor or property details. Upload documents when asked. Follow the progress. Withdraw a claim. |
+| Reviewer, surveyor | **Work queue** | Tabs: my claims, waiting to be picked up, all open, closed. Filter by market, type and stage. Pick up a claim, then on the claim: request documents, move it on, schedule a survey and record findings, approve within the limit, reject with a reason, release, add internal notes. The full trail and assignment history are on the side. |
+| Supervisor | **Claims load** | For their market, every open claim on one page: counts (open, waiting, older than 7 days, pending approval, with the claimant), claims per stage, and each reviewer's and surveyor's workload. Click any count, stage or person to filter the list. Assign or reassign from the list with a reason, and approve claims above other people's limits. |
+
+Each claim shows only the buttons the person can use at that moment (`GET /api/claims/{id}/actions`). The backend checks every action again, so hiding a button is never the only protection. The menus and route guards follow the roles in the token.
 
 ### Sign-in
 

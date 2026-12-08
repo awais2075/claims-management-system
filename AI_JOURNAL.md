@@ -53,9 +53,13 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 45 | 2026-12-08 15:55 | Use Spring Security's authentication for sign-in instead of a hand-written check | Challenged | Sign-in should use Spring Security's standard authentication (AuthenticationManager, UserDetailsService, DaoAuthenticationProvider) rather than custom password-checking code |
 | 46 | 2026-12-08 15:57 | Explain /api/auth/me; commit and push Spring Security sign-in | Accepted | |
 | 47 | 2026-12-08 16:17 | All REST endpoints for the claim flow and the frontend | Accepted | |
+| 48 | 2026-12-08 16:34 | Angular frontend: claimant, staff and supervisor screens | Accepted | |
 | 49 | 2026-12-08 16:47 | Logging and metrics in the backend | Accepted | |
 | 50 | 2026-12-08 16:53 | Commit and push the backend changes only | Accepted | |
+| 51 | 2026-12-08 16:54 | How to see the claims progress report | Answered | |
 | 52 | 2026-12-08 17:08 | Kafka broker for email sending | Accepted | |
+| 53 | 2026-12-08 17:15 | Push the backend changes (Kafka email) | Accepted | |
+| 54 | 2026-12-08 17:17 | Push the frontend and the run instructions | Accepted | |
 
 ## Entries
 
@@ -766,6 +770,60 @@ Shown live with curl (valid 200, no token 401, tampered 401 with the reason). To
 
 **Outcome:** Accepted. Not committed.
 
+### 48. Angular frontend — 2026-12-08 16:34
+
+**Request:** "okay, now create a frontend app under @frontend/ using angular; where user can submit a claim, staff can process claims and do reassign based on permission / roles also supervisor can view progress of all the current claims (claims load management etc.)"
+
+**What was done:** Angular 22 app in `frontend/`, made with `ng new`: standalone components, signals, lazy-loaded routes, Vitest. No UI library. The dev server proxies `/api` to the backend on port 8080.
+- **Sign-in:** a sample-accounts list for development. The token is kept in sessionStorage and refreshed 5 minutes before it expires. A 401 signs the person out. Each kind of user starts on their own page: claimant → My claims, supervisor → Claims load, other staff → Work queue.
+- **Claimant:**
+  - **My claims:** counts by status; claims waiting for the claimant are highlighted.
+  - **Make a claim:** lapsed policies can't be chosen; the loss causes follow the policy's claim type; motor or property details.
+  - **Claim page:** what's needed from them, upload, plain-words progress, the outcome, withdrawal.
+- **Staff work queue:** tabs (mine, waiting to be picked up, all open, closed), filters (market, type, stage, claim number), oldest first, the claim's age, who's on it, and Pick up straight from the queue.
+- **Claim page for staff:** the buttons come from `GET /actions`, so each person sees only what they may do now:
+  - pick up as a role;
+  - request documents;
+  - move it on;
+  - schedule a survey and record findings;
+  - approve (prefilled with the assessed amount; above the limit, the refusal is shown);
+  - reject (with a reason, noted when the claimant won't see it);
+  - reassign (staff in the role, with their workload; supervisors only);
+  - release.
+
+  The side panel has the trail, assignment history and internal notes.
+- **Supervisor Claims load:** every open claim in the market they supervise.
+  - Counts you can click: open, waiting to be picked up, older than 7 days, pending approval, with the claimant.
+  - Claims per stage, in workflow order.
+  - Each reviewer's and surveyor's load (in this market and in all markets).
+  - Clicking a count, stage or person filters the list. Assign or reassign straight from a row, with a reason.
+- **Backend:** `GET /api/claims` gets a `state=OPEN|CLOSED` filter, so the queue and board list only open claims. An unknown value gives 422.
+
+**Assistant's choices, for review:**
+- **Permissions:** the screens follow the backend's `/actions` and the token's roles; the backend still checks every call.
+- **Token storage:** sessionStorage, not localStorage, so closing the tab signs the person out.
+- **Claims load board:** built from the claim list and `/api/staff`, with no new endpoint. It reads at most 1,000 open claims a market, oldest first, and says when it's showing fewer.
+- **Waiting:** a claim counts as waiting when nobody holds the role its stage needs (a surveyor in the survey stage, otherwise a reviewer), matching the backend's queue.
+- **"Ageing":** means more than 7 days since submission. This is a fixed number in the frontend, not a configured SLA.
+- **Amounts:** shown with the currency code (SGD 8,000.00), because several markets use "$".
+
+**Tested:**
+- **Frontend:** `ng build` is clean, and `ng test` passes 8 unit tests (formatting, sign-in, home page per role, guards' role reading).
+- **Backend:** `./mvnw verify` passes 38 tests, and `ClaimRulesAndAccessTest` now has 13, including the new `state` filter.
+- **In the browser:** headless Chrome (Playwright, run from a temporary folder outside the repo) drove the whole flow through the UI with real sign-ins, on claim `SG-MOT-2026-000014`:
+  1. The claimant makes a motor claim.
+  2. The reviewer picks it up from the queue and requests documents.
+  3. The claimant sees the request and uploads.
+  4. The reviewer moves the claim on to the survey stage.
+  5. The surveyor picks it up, schedules the visit, records 8,000 and sends it for approval.
+  6. The reviewer's approval is refused over the limit.
+  7. The supervisor's board shows the right counts and filters. The supervisor reassigns from the board and approves.
+  8. The claimant sees "Approved: SGD 8,000.00".
+
+  A reviewer opening `/supervisor` is sent back to the work queue. There were no browser console errors. The screenshots were checked, and the problems found were fixed: currency symbols, stage order, role labels, an empty actions card, a raw timestamp, and a camelCase label.
+
+**Outcome:** Accepted. Not committed.
+
 ### 49. Logging and metrics — 2026-12-08 16:47
 
 **Request:** "add logging and metrics in the backend"
@@ -826,6 +884,19 @@ These stay in the working copy, uncommitted.
 
 **Outcome:** Accepted.
 
+### 51. Where to see claims progress — 2026-12-08 16:54
+
+**Request:** "okay, how can I see the report where officer can see the progress of claims"
+
+**Answer:**
+- **The report:** the supervisor's **Claims load** page in the frontend (`/supervisor`, #48). Sign in as `supervisor.sg@example.com`.
+- **Reviewers and surveyors:** their **Work queue** has an "All open" tab.
+- **Without the UI:** the same data comes from the API (`GET /api/claims?state=OPEN`, `GET /api/staff`, `GET /api/dashboard`) and from the Prometheus metrics (`claims_open`, `claims_waiting`, `claims_open_oldest_age_seconds`).
+
+Both servers were checked as running. No code changed.
+
+**Outcome:** Answered.
+
 ### 52. Kafka for email sending — 2026-12-08 17:08
 
 **Request:** "configure kafka broker for email sending"
@@ -866,3 +937,42 @@ These stay in the working copy, uncommitted.
 - **Outage check:** with Kafka stopped, claim `SG-MOT-2026-000017` was still accepted and its email stayed `PENDING`. After Kafka restarted, it was sent on its own.
 
 **Outcome:** Accepted. Not committed.
+
+### 53. Push the backend changes — 2026-12-08 17:15
+
+**Request:** "push the backend changes"
+
+**What was done:** commit `802a09e` was pushed to `main`. It contains:
+- the Kafka email delivery in `backend/` (#52);
+- `docker-compose.yml` (the Kafka broker);
+- `docs/db-design.md` §4.8;
+- the backend parts of `README.md`;
+- journal entries #50 and #52.
+
+**Left out, as before:**
+- `frontend/`;
+- the README's Frontend section and Node.js requirement;
+- the frontend journal entries (#48, and #51 about the supervisor page);
+- the root `pom.xml`.
+
+These stay in the working copy, uncommitted.
+
+**Outcome:** Accepted.
+
+### 54. Push the frontend and run instructions — 2026-12-08 17:17
+
+**Request:** "push the frontend code and any instructions to run the code"
+
+**What was done:**
+- **Committed and pushed:** `frontend/` (the Angular app from #48; `node_modules`, `dist` and `.angular` are ignored by `frontend/.gitignore`).
+- **`README.md`:**
+  - a new **Quick start**: three commands for the whole stack, which account to use for each role, how to stop, ports, and how to run the tests;
+  - the Frontend section and the Node.js requirement, which were held back in the earlier backend-only pushes;
+  - requirements updated for Kafka;
+  - the PostgreSQL port note moved back under the database;
+  - the throwaway run now mentions Kafka, and `NOTIFICATIONS_TRANSPORT=direct` for running without it.
+- **Journal:** entries #48, #51, #53 and this one.
+
+The root `pom.xml` is still left out (undecided).
+
+**Outcome:** Accepted.

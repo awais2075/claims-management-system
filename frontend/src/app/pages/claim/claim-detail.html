@@ -1,0 +1,383 @@
+@if (loadError()) {
+  <div class="card empty">
+    <p class="error">{{ loadError() }}</p>
+    <a routerLink="/">Back</a>
+  </div>
+}
+
+@if (claim(); as c) {
+  <div class="page-head">
+    <div>
+      <a class="link back" [routerLink]="auth.isClaimant() ? '/my-claims' : '/work'">← Back</a>
+      <h1>{{ c.claimNumber }} <app-status [status]="c.status" [name]="c.statusName" /></h1>
+      <p class="muted">
+        {{ label(c.claimType) }} · {{ c.lossCauseName }} · {{ c.marketCode }} · submitted {{ dateTime(c.submittedAt) }}
+        @if (c.closedAt) { · closed {{ dateTime(c.closedAt) }} }
+      </p>
+    </div>
+    @if (auth.isStaff() && c.subStatus) {
+      <div class="stage">
+        <small class="muted">Stage</small>
+        <strong>{{ c.subStatusName }}</strong>
+      </div>
+    }
+  </div>
+
+  @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+  @if (actionError()) { <p class="error" role="alert">{{ actionError() }}</p> }
+
+  <!-- What the claimant must do -->
+  @if (c.documentRequest) {
+    <div class="callout warn">
+      <strong>{{ auth.isClaimant() ? 'We need more from you' : 'Waiting for the claimant' }}</strong>
+      <p>{{ c.documentRequest }}</p>
+      @if (auth.isClaimant()) { <small>Upload the documents below and we'll continue with your claim.</small> }
+    </div>
+  }
+  @if (c.statusReason) {
+    <div class="callout" [class.bad]="c.status === 'REJECTED'">
+      <strong>{{ c.status === 'REJECTED' ? 'Why your claim was not accepted' : 'Reason' }}</strong>
+      <p>{{ c.statusReason }}</p>
+    </div>
+  }
+  @if (c.status === 'SETTLED' && c.approvedAmount != null) {
+    <div class="callout good">
+      <strong>Approved: {{ money(c.approvedAmount, c.currencyCode) }}</strong>
+      <p>
+        {{ dateTime(c.approvedAt) }}
+        @if (c.approvedBy) { by {{ c.approvedBy.fullName }} }
+      </p>
+    </div>
+  }
+
+  <div class="layout">
+    <div class="stack">
+      <!-- Actions: staff -->
+      @if (auth.isStaff() && hasButtons()) {
+        <section class="card actions">
+          <h2>Actions</h2>
+          <div class="buttons">
+            @for (role of pickUpRoles(); track role) {
+              <button class="primary" [disabled]="busy()" (click)="pickUp(role)">Pick up as {{ label(role).toLowerCase() }}</button>
+            }
+            @if (has('REQUEST_DOCUMENTS')) { <button (click)="open('REQUEST_DOCUMENTS')">Request documents</button> }
+            @if (has('SCHEDULE_SURVEY')) { <button (click)="open('SCHEDULE_SURVEY')">Schedule survey visit</button> }
+            @if (has('COMPLETE_SURVEY') && openSurvey()) { <button (click)="open('COMPLETE_SURVEY')">Record survey findings</button> }
+            @for (m of moves(); track m.toSubStatus) {
+              <button [disabled]="busy()" (click)="quickMove(m)">Move to {{ subName(m.toSubStatus).toLowerCase() }}</button>
+            }
+            @if (has('APPROVE')) { <button class="good" (click)="open('APPROVE')">Approve</button> }
+            @if (rejections().length > 0) { <button class="danger" (click)="open('REJECT')">Reject</button> }
+            @if (has('REASSIGN')) { <button (click)="open('REASSIGN')">Reassign</button> }
+            @if (has('RELEASE')) { <button class="quiet" (click)="open('RELEASE')">Release</button> }
+          </div>
+
+          @switch (panel()) {
+            @case ('REQUEST_DOCUMENTS') {
+              <form class="panel" (ngSubmit)="requestDocuments()">
+                <label>What does the claimant need to send? <small class="muted">(they'll see this and get an email)</small>
+                  <textarea name="message" rows="3" [(ngModel)]="f.message" required maxlength="2000"></textarea>
+                </label>
+                <button class="primary" [disabled]="busy() || !f.message.trim()">Send request</button>
+              </form>
+            }
+            @case ('APPROVE') {
+              <form class="panel" (ngSubmit)="approve()">
+                <p class="muted">
+                  Claimed {{ money(c.claimedAmount, c.currencyCode) }}
+                  @if (assessed() != null) { · surveyor assessed {{ money(assessed(), c.currencyCode) }} }
+                  · cover {{ money(c.policy.sumInsured, c.currencyCode) }}
+                </p>
+                <div class="grid2">
+                  <label>Amount ({{ c.currencyCode }})
+                    <input name="amount" type="number" min="0.01" step="0.01" [(ngModel)]="f.amount" required />
+                  </label>
+                  <label>Note <input name="note" [(ngModel)]="f.note" maxlength="2000" /></label>
+                </div>
+                <small class="muted">Amounts above your approval limit are refused and need a supervisor.</small>
+                <button class="good" [disabled]="busy() || !f.amount">Approve and settle</button>
+              </form>
+            }
+            @case ('REJECT') {
+              <form class="panel" (ngSubmit)="move()">
+                <label>Why
+                  <select name="toSubStatus" [(ngModel)]="f.toSubStatus" required>
+                    <option value="" disabled>Choose…</option>
+                    @for (r of rejections(); track r.toSubStatus) { <option [value]="r.toSubStatus">{{ subName(r.toSubStatus) }}</option> }
+                  </select>
+                </label>
+                <label>Explanation
+                  @if (f.toSubStatus !== 'FRAUD_SUSPECTED') { <small class="muted">(the claimant will see this)</small> }
+                  @else { <small class="muted">(not shown to the claimant)</small> }
+                  <textarea name="reason" rows="3" [(ngModel)]="f.reason" required maxlength="2000"></textarea>
+                </label>
+                <button class="danger" [disabled]="busy() || !f.toSubStatus || !f.reason.trim()">Reject claim</button>
+              </form>
+            }
+            @case ('MOVE') {
+              <form class="panel" (ngSubmit)="move()">
+                <label>Reason for "{{ subName(f.toSubStatus) }}"
+                  <textarea name="reason" rows="2" [(ngModel)]="f.reason" required maxlength="2000"></textarea>
+                </label>
+                <button class="primary" [disabled]="busy() || !f.reason.trim()">Confirm</button>
+              </form>
+            }
+            @case ('SCHEDULE_SURVEY') {
+              <form class="panel" (ngSubmit)="scheduleSurvey()">
+                <div class="grid2">
+                  <label>Visit date and time <input name="scheduledAt" type="datetime-local" [(ngModel)]="f.scheduledAt" required /></label>
+                  <label>Where <input name="location" [(ngModel)]="f.location" required maxlength="500" /></label>
+                </div>
+                <button class="primary" [disabled]="busy() || !f.scheduledAt || !f.location.trim()">Schedule</button>
+              </form>
+            }
+            @case ('COMPLETE_SURVEY') {
+              <form class="panel" (ngSubmit)="completeSurvey()">
+                <label>Findings <textarea name="findings" rows="3" [(ngModel)]="f.findings" required maxlength="5000"></textarea></label>
+                <div class="grid2">
+                  <label>Assessed amount ({{ c.currencyCode }})
+                    <input name="amount" type="number" min="0" step="0.01" [(ngModel)]="f.amount" required />
+                  </label>
+                  <label>Survey report (optional)
+                    <select name="report" [(ngModel)]="f.reportDocumentId">
+                      <option value="">None</option>
+                      @for (d of documents(); track d.id) { <option [value]="d.id">{{ d.fileName }}</option> }
+                    </select>
+                  </label>
+                </div>
+                <button class="primary" [disabled]="busy() || !f.findings.trim() || f.amount == null">Save findings</button>
+              </form>
+            }
+            @case ('REASSIGN') {
+              <form class="panel" (ngSubmit)="reassign()">
+                <div class="grid2">
+                  <label>Role
+                    <select name="role" [(ngModel)]="f.role" (change)="loadStaff()">
+                      @for (r of reassignRoles(); track r) { <option [value]="r">{{ label(r) }}</option> }
+                    </select>
+                  </label>
+                  <label>Give it to
+                    <select name="assignee" [(ngModel)]="f.assigneeId" required>
+                      <option value="" disabled>Choose…</option>
+                      @for (s of staffList(); track s.id) {
+                        <option [value]="s.id" [disabled]="s.id === holder(f.role)">
+                          {{ s.fullName }} — {{ s.activeClaims }} open {{ s.activeClaims === 1 ? 'claim' : 'claims' }}{{ s.id === holder(f.role) ? ' (current)' : '' }}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                </div>
+                <label>Reason <input name="reason" [(ngModel)]="f.reason" required maxlength="2000" /></label>
+                <button class="primary" [disabled]="busy() || !f.assigneeId || !f.reason.trim()">Reassign</button>
+              </form>
+            }
+            @case ('RELEASE') {
+              <form class="panel" (ngSubmit)="release()">
+                @if (myRoles().length > 1) {
+                  <label>Release which role
+                    <select name="role" [(ngModel)]="f.role">
+                      @for (r of myRoles(); track r) { <option [value]="r">{{ label(r) }}</option> }
+                    </select>
+                  </label>
+                }
+                <label>Note (optional) <input name="note" [(ngModel)]="f.note" maxlength="2000" /></label>
+                <button [disabled]="busy()">Release back to the queue</button>
+              </form>
+            }
+          }
+        </section>
+      }
+
+      <!-- Actions: claimant -->
+      @if (auth.isClaimant() && has('WITHDRAW')) {
+        <section class="card">
+          @if (panel() === 'WITHDRAW') {
+            <form (ngSubmit)="withdraw()">
+              <label>Why are you withdrawing this claim?
+                <textarea name="reason" rows="2" [(ngModel)]="f.reason" required maxlength="2000"></textarea>
+              </label>
+              <div class="buttons">
+                <button class="danger" [disabled]="busy() || !f.reason.trim()">Withdraw claim</button>
+                <button type="button" class="quiet" (click)="panel.set('')">Cancel</button>
+              </div>
+            </form>
+          } @else {
+            <button class="quiet" (click)="open('WITHDRAW')">Withdraw this claim</button>
+          }
+        </section>
+      }
+
+      <!-- Claim details -->
+      <section class="card">
+        <h2>What happened</h2>
+        <dl class="facts">
+          <dt>When</dt><dd>{{ dateTime(c.incidentAt) }}</dd>
+          <dt>Where</dt><dd>{{ c.incidentLocation }}</dd>
+          <dt>Claimed</dt><dd>{{ money(c.claimedAmount, c.currencyCode) }}</dd>
+        </dl>
+        <p class="pre">{{ c.description }}</p>
+        @if (c.motor; as m) {
+          <dl class="facts">
+            <dt>Driver</dt><dd>{{ m.driverName }} {{ m.driverIsPolicyholder ? '(policyholder)' : '' }}</dd>
+            @if (m.driverLicenseNo) { <dt>Licence</dt><dd>{{ m.driverLicenseNo }}</dd> }
+            <dt>Others involved</dt><dd>{{ m.thirdPartyInvolved ? (m.thirdPartyDetails || 'Yes') : 'No' }}</dd>
+            @if (m.policeReportNo) { <dt>Police report</dt><dd>{{ m.policeReportNo }}</dd> }
+            @if (m.preferredWorkshop) { <dt>Workshop</dt><dd>{{ m.preferredWorkshop }}</dd> }
+          </dl>
+        }
+        @if (c.property; as p) {
+          <dl class="facts">
+            <dt>Damaged</dt><dd class="pre">{{ p.damagedItems }}</dd>
+            <dt>Habitable</dt><dd>{{ p.habitable == null ? '—' : p.habitable ? 'Yes' : 'No' }}</dd>
+            <dt>Emergency repairs</dt><dd>{{ p.emergencyRepairsDone ? 'Done' : 'No' }}</dd>
+          </dl>
+        }
+      </section>
+
+      <!-- Documents -->
+      <section class="card">
+        <h2>Documents</h2>
+        @if (documents().length === 0) { <p class="muted">No documents yet.</p> }
+        <ul class="docs">
+          @for (d of documents(); track d.id) {
+            <li>
+              <button class="link" (click)="download(d)">{{ d.fileName }}</button>
+              <small class="muted">{{ label(d.documentType) }} · {{ size(d.sizeBytes) }} · {{ dateTime(d.uploadedAt) }}
+                @if (auth.isStaff() && d.uploadedBy) { · {{ d.uploadedBy.fullName }} }</small>
+            </li>
+          }
+        </ul>
+        @if (has('UPLOAD_DOCUMENT')) {
+          <form class="upload" #uploadForm (ngSubmit)="upload(uploadForm)">
+            <select name="documentType" [(ngModel)]="f.documentType" required>
+              <option value="" disabled>Type of document…</option>
+              @for (t of reference()?.documentTypes ?? []; track t) { <option [value]="t">{{ label(t) }}</option> }
+            </select>
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.webp" (change)="chooseFile($event)" required />
+            <button class="primary" [disabled]="busy() || !f.documentType">Upload</button>
+          </form>
+          <small class="muted">PDF, JPEG, PNG, HEIC or WebP, up to 10 MB.</small>
+        }
+      </section>
+
+      <!-- Surveys (staff) -->
+      @if (auth.isStaff() && surveys().length > 0) {
+        <section class="card">
+          <h2>Survey</h2>
+          @for (s of surveys(); track s.id) {
+            <dl class="facts">
+              <dt>Surveyor</dt><dd>{{ s.surveyor?.fullName ?? '—' }}</dd>
+              <dt>Visit</dt><dd>{{ dateTime(s.scheduledAt) }}, {{ s.location }}</dd>
+              @if (s.completedAt) {
+                <dt>Assessed</dt><dd><strong>{{ money(s.assessedAmount, c.currencyCode) }}</strong> on {{ date(s.completedAt) }}</dd>
+                <dt>Findings</dt><dd class="pre">{{ s.findings }}</dd>
+              } @else {
+                <dt>Status</dt><dd>Waiting for the visit</dd>
+              }
+            </dl>
+          }
+        </section>
+      }
+    </div>
+
+    <aside class="stack">
+      <!-- Who's on it (staff) -->
+      @if (auth.isStaff()) {
+        <section class="card">
+          <h2>Working on it</h2>
+          @for (a of c.assignees ?? []; track a.role) {
+            <div class="person">
+              <strong>{{ a.fullName }}</strong>
+              <small class="muted">{{ label(a.role) }} since {{ dateTime(a.since) }}</small>
+            </div>
+          } @empty {
+            <p class="muted">Nobody{{ c.closedAt ? '' : ' yet: waiting in the queue' }}.</p>
+          }
+        </section>
+        @if (c.claimant; as who) {
+          <section class="card">
+            <h2>Claimant</h2>
+            <div class="person"><strong>{{ who.fullName }}</strong><small>{{ who.email }}</small><small>{{ who.phone }}</small></div>
+          </section>
+        }
+      }
+
+      <!-- Policy -->
+      <section class="card">
+        <h2>Policy</h2>
+        <dl class="facts compact">
+          <dt>Number</dt><dd>{{ c.policy.policyNumber }}</dd>
+          @if (c.policy.vehicle; as v) { <dt>Vehicle</dt><dd>{{ v.make }} {{ v.model }} ({{ v.year }}), {{ v.registrationNo }}</dd> }
+          @if (c.policy.property; as p) { <dt>Property</dt><dd>{{ p.addressLine1 }}, {{ p.city }} {{ p.postalCode }}</dd> }
+          <dt>Cover</dt><dd>{{ money(c.policy.sumInsured, c.currencyCode) }}</dd>
+          <dt>Excess</dt><dd>{{ money(c.policy.deductible, c.currencyCode) }}</dd>
+          <dt>Period</dt><dd>{{ date(c.policy.startDate) }} – {{ date(c.policy.endDate) }}</dd>
+        </dl>
+      </section>
+
+      <!-- History -->
+      @if (auth.isClaimant()) {
+        <section class="card">
+          <h2>Progress</h2>
+          <ol class="timeline">
+            @for (t of timeline(); track $index) {
+              <li><strong>{{ t.title }}</strong><small class="muted">{{ dateTime(t.at) }}</small>
+                @if (t.message) { <p>{{ withDates(t.message) }}</p> }</li>
+            }
+          </ol>
+        </section>
+      } @else {
+        <section class="card">
+          <div class="tabs small">
+            <button [class.active]="staffTab() === 'TRAIL'" (click)="staffTab.set('TRAIL')">Trail</button>
+            <button [class.active]="staffTab() === 'ASSIGNMENTS'" (click)="staffTab.set('ASSIGNMENTS')">Assignments</button>
+            <button [class.active]="staffTab() === 'NOTES'" (click)="staffTab.set('NOTES')">Notes ({{ notes().length }})</button>
+          </div>
+          @switch (staffTab()) {
+            @case ('TRAIL') {
+              <ol class="timeline">
+                @for (e of events(); track e.id) {
+                  <li [class.dim]="e.type === 'NOTIFICATION_SENT'">
+                    <strong>{{ label(e.type) }}</strong>
+                    <small class="muted">{{ dateTime(e.at) }} · {{ e.actor?.fullName ?? label(e.actorType) }}
+                      @if (e.visibleToClaimant) { · <span title="The claimant sees this">👁</span> }</small>
+                    @if (describe(e)) { <p>{{ describe(e) }}</p> }
+                    @if (e.reason) { <p class="muted">“{{ e.reason }}”</p> }
+                  </li>
+                }
+              </ol>
+            }
+            @case ('ASSIGNMENTS') {
+              <ol class="timeline">
+                @for (a of assignments(); track a.id) {
+                  <li>
+                    <strong>{{ a.assignee.fullName }}</strong> <small class="pill">{{ label(a.role) }}</small>
+                    <small class="muted">{{ label(a.assignmentType) }} {{ dateTime(a.startedAt) }}
+                      @if (a.assignedBy) { by {{ a.assignedBy.fullName }} }</small>
+                    @if (a.endedAt) {
+                      <small class="muted">Ended {{ dateTime(a.endedAt) }}: {{ label(a.endReason) }}</small>
+                    } @else { <small class="good-text">Current</small> }
+                    @if (a.note) { <p class="muted">“{{ a.note }}”</p> }
+                  </li>
+                } @empty { <p class="muted">Never assigned.</p> }
+              </ol>
+            }
+            @case ('NOTES') {
+              @if (has('ADD_NOTE')) {
+                <form class="panel" (ngSubmit)="addNote()">
+                  <textarea name="noteBody" rows="2" [(ngModel)]="f.noteBody" placeholder="Internal note (staff only)" maxlength="5000"></textarea>
+                  <button class="small" [disabled]="busy() || !f.noteBody.trim()">Add note</button>
+                </form>
+              }
+              @for (n of notes(); track n.id) {
+                <div class="note"><p class="pre">{{ n.body }}</p><small class="muted">{{ n.author.fullName }} · {{ dateTime(n.createdAt) }}</small></div>
+              } @empty { <p class="muted">No notes.</p> }
+            }
+          }
+        </section>
+      }
+    </aside>
+  </div>
+} @else if (!loadError()) {
+  <p class="muted">Loading…</p>
+}

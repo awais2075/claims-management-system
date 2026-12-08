@@ -1,0 +1,95 @@
+<div class="page-head">
+  <h1>Work queue</h1>
+  <span class="muted">Markets: {{ auth.staffMarkets().join(', ') }}</span>
+</div>
+
+<div class="tabs">
+  <button [class.active]="tab() === 'MINE'" (click)="select('MINE')">
+    My claims <span class="count">{{ dashboard()?.assignedToMe ?? '' }}</span>
+  </button>
+  <button [class.active]="tab() === 'QUEUE'" (click)="select('QUEUE')">
+    Waiting to be picked up <span class="count">{{ dashboard()?.waitingInQueue ?? '' }}</span>
+  </button>
+  <button [class.active]="tab() === 'OPEN'" (click)="select('OPEN')">All open</button>
+  <button [class.active]="tab() === 'CLOSED'" (click)="select('CLOSED')">Closed</button>
+</div>
+
+<form class="filters" (ngSubmit)="search()">
+  @if (auth.staffMarkets().length > 1) {
+    <select name="market" [(ngModel)]="filters.market" (change)="search()">
+      <option value="">All my markets</option>
+      @for (m of auth.staffMarkets(); track m) { <option [value]="m">{{ m }}</option> }
+    </select>
+  }
+  <select name="claimType" [(ngModel)]="filters.claimType" (change)="search()">
+    <option value="">Motor and property</option>
+    <option value="MOTOR">Motor</option>
+    <option value="PROPERTY">Property</option>
+  </select>
+  <select name="subStatus" [(ngModel)]="filters.subStatus" (change)="search()">
+    <option value="">Any stage</option>
+    @for (s of subStatuses(); track s.code) { <option [value]="s.code">{{ s.name }}</option> }
+  </select>
+  <input name="q" [(ngModel)]="filters.q" placeholder="Claim number" />
+  <button type="submit">Search</button>
+</form>
+
+@if (message()) { <p class="error">{{ message() }}</p> }
+@if (error()) { <p class="error">{{ error() }}</p> }
+
+@if (page(); as p) {
+  @if (p.content.length === 0) {
+    <div class="card empty">
+      @switch (tab()) {
+        @case ('MINE') { <p>You're not working on any claims. Pick one up from the queue.</p> }
+        @case ('QUEUE') { <p>Nothing waiting. The queue is clear.</p> }
+        @default { <p>No claims match.</p> }
+      }
+    </div>
+  } @else {
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Claim</th><th>Market</th><th>Type</th><th>Stage</th><th>Claimed</th>
+          <th>{{ tab() === 'CLOSED' ? 'Closed' : 'Age' }}</th><th>Working on it</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of p.content; track c.id) {
+          <tr class="clickable" [routerLink]="['/claims', c.id]">
+            <td><strong>{{ c.claimNumber }}</strong><br /><small class="muted">{{ label(c.lossCause) }}</small></td>
+            <td>{{ c.marketCode }}</td>
+            <td>{{ label(c.claimType) }}</td>
+            <td><app-status [status]="c.status" [name]="label(c.subStatus)" /></td>
+            <td>{{ money(c.claimedAmount, c.currencyCode) }}</td>
+            <td>
+              @if (tab() === 'CLOSED') { {{ date(c.closedAt) }} }
+              @else { <span [class.bad-text]="daysSince(c.submittedAt) > 7">{{ daysSince(c.submittedAt) }} d</span> }
+            </td>
+            <td>
+              @for (a of c.assignees ?? []; track a.role) {
+                <div><small class="muted">{{ label(a.role) }}:</small> {{ a.fullName }}</div>
+              } @empty { <span class="muted">Nobody</span> }
+            </td>
+            <td class="right">
+              @if (tab() === 'QUEUE') {
+                <button class="primary small" [disabled]="busyId() === c.id" (click)="pickUp(c, $event)">Pick up</button>
+              } @else if (role(c)) {
+                <small class="pill">You: {{ label(role(c)) }}</small>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    @if (p.totalPages > 1) {
+      <div class="pager">
+        <button [disabled]="p.page === 0" (click)="goTo(p.page - 1)">Previous</button>
+        <span>Page {{ p.page + 1 }} of {{ p.totalPages }} · {{ p.totalElements }} claims</span>
+        <button [disabled]="p.page + 1 >= p.totalPages" (click)="goTo(p.page + 1)">Next</button>
+      </div>
+    }
+  }
+} @else if (!error()) {
+  <p class="muted">Loading…</p>
+}

@@ -1,0 +1,242 @@
+// Types matching the backend's API responses (backend/.../dto/response).
+
+export interface Me {
+  id: string;
+  email: string;
+  fullName: string;
+  userType: 'CLAIMANT' | 'STAFF';
+  homeMarket: string;
+  roles: string[];
+  tokenExpiresAt: string;
+}
+
+export interface LoginResponse {
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
+  expiresAt: string;
+  user: Me;
+}
+
+export interface Code {
+  code: string;
+  name: string;
+}
+
+export interface Reference {
+  markets: { code: string; name: string; currencyCode: string }[];
+  claimTypes: { code: string; lossCauses: Code[] }[];
+  statuses: Code[];
+  subStatuses?: { code: string; name: string; statusCode: string; terminal: boolean }[];
+  rejectionReasons?: Code[];
+  documentTypes: string[];
+  staffRoles?: string[];
+}
+
+export interface Policy {
+  id: string;
+  policyNumber: string;
+  claimType: 'MOTOR' | 'PROPERTY';
+  marketCode: string;
+  status: string;
+  startDate: string;
+  endDate: string;
+  sumInsured: number;
+  deductible: number;
+  currencyCode: string;
+  vehicle?: { registrationNo: string; make: string; model: string; year: number };
+  property?: {
+    propertyType: string;
+    addressLine1: string;
+    addressLine2?: string;
+    city: string;
+    stateProvince?: string;
+    postalCode: string;
+    ownership: string;
+  };
+}
+
+export interface Assignee {
+  role: string;
+  userId: string;
+  fullName: string;
+  since: string;
+}
+
+export interface ClaimListItem {
+  id: string;
+  claimNumber: string;
+  claimType: string;
+  marketCode: string;
+  status: string;
+  subStatus?: string;
+  lossCause: string;
+  claimedAmount?: number;
+  approvedAmount?: number;
+  currencyCode: string;
+  incidentAt: string;
+  submittedAt: string;
+  closedAt?: string;
+  assignees?: Assignee[];
+}
+
+export interface Page<T> {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface PersonRef {
+  id: string;
+  fullName: string;
+}
+
+export interface ClaimDetail {
+  id: string;
+  claimNumber: string;
+  claimType: string;
+  marketCode: string;
+  status: string;
+  statusName: string;
+  subStatus?: string;
+  subStatusName?: string;
+  lossCause: string;
+  lossCauseName: string;
+  incidentAt: string;
+  incidentLocation: string;
+  description: string;
+  claimedAmount?: number;
+  approvedAmount?: number;
+  approvedAt?: string;
+  approvedBy?: PersonRef;
+  currencyCode: string;
+  submittedAt: string;
+  closedAt?: string;
+  statusReason?: string;
+  documentRequest?: string;
+  policy: Policy;
+  motor?: {
+    driverName: string;
+    driverLicenseNo?: string;
+    driverIsPolicyholder: boolean;
+    thirdPartyInvolved: boolean;
+    thirdPartyDetails?: string;
+    policeReportNo?: string;
+    preferredWorkshop?: string;
+  };
+  property?: { damagedItems: string; habitable?: boolean; emergencyRepairsDone: boolean };
+  claimant?: { id: string; fullName: string; email: string; phone?: string };
+  assignees?: Assignee[];
+  version: number;
+}
+
+export interface TimelineEntry {
+  type: string;
+  at: string;
+  title: string;
+  message?: string;
+}
+
+export interface ClaimEvent {
+  id: string;
+  type: string;
+  at: string;
+  actor?: PersonRef;
+  actorType?: string;
+  fromSubStatus?: string;
+  toSubStatus?: string;
+  fromAssignee?: PersonRef;
+  toAssignee?: PersonRef;
+  reason?: string;
+  details?: Record<string, unknown>;
+  visibleToClaimant: boolean;
+}
+
+export interface Assignment {
+  id: string;
+  role: string;
+  assignee: PersonRef;
+  assignmentType: string;
+  startedAt: string;
+  assignedBy?: PersonRef;
+  endedAt?: string;
+  endReason?: string;
+  endedBy?: PersonRef;
+  note?: string;
+}
+
+export interface ClaimDocument {
+  id: string;
+  documentType: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  checksumSha256?: string;
+  uploadedAt: string;
+  uploadedBy?: PersonRef;
+}
+
+export interface Survey {
+  id: string;
+  surveyor?: PersonRef;
+  scheduledAt: string;
+  location: string;
+  completedAt?: string;
+  findings?: string;
+  assessedAmount?: number;
+  reportDocumentId?: string;
+}
+
+export interface Note {
+  id: string;
+  body: string;
+  author: PersonRef;
+  createdAt: string;
+}
+
+export type ActionName =
+  | 'PICK_UP'
+  | 'RELEASE'
+  | 'REASSIGN'
+  | 'MOVE'
+  | 'REQUEST_DOCUMENTS'
+  | 'APPROVE'
+  | 'SCHEDULE_SURVEY'
+  | 'COMPLETE_SURVEY'
+  | 'REJECT'
+  | 'WITHDRAW'
+  | 'UPLOAD_DOCUMENT'
+  | 'ADD_NOTE';
+
+export interface ClaimAction {
+  action: ActionName;
+  toSubStatus?: string;
+  requiresReason?: boolean;
+  roles?: string[];
+}
+
+export interface Dashboard {
+  claimsByStatus: Record<string, number>;
+  assignedToMe?: number;
+  waitingInQueue?: number;
+  markets?: string[];
+}
+
+export interface StaffMember {
+  id: string;
+  fullName: string;
+  email: string;
+  employeeCode: string;
+  activeClaims: number;
+}
+
+/** RFC 9457 problem response from the backend. */
+export interface Problem {
+  title?: string;
+  detail?: string;
+  status?: number;
+  code?: string;
+  errors?: Record<string, string>;
+}

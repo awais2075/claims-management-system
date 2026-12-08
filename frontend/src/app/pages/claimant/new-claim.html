@@ -1,0 +1,105 @@
+<div class="page-head">
+  <h1>Make a claim</h1>
+  <a routerLink="/my-claims" class="link">Back to my claims</a>
+</div>
+
+<form class="stack" (ngSubmit)="submit()" #f="ngForm">
+  <section class="card">
+    <h2>1. Which policy?</h2>
+    @if (policies(); as list) {
+      @if (list.length === 0) {
+        <p class="muted">You have no policies to claim on.</p>
+      }
+      <div class="choices">
+        @for (p of list; track p.id) {
+          <label class="choice" [class.selected]="policyId() === p.id" [class.disabled]="p.status !== 'ACTIVE'">
+            <input type="radio" name="policy" [value]="p.id" [checked]="policyId() === p.id"
+                   [disabled]="p.status !== 'ACTIVE'" (change)="choosePolicy(p.id)" />
+            <strong>{{ p.policyNumber }}</strong>
+            <span>
+              @if (p.vehicle) { {{ p.vehicle.make }} {{ p.vehicle.model }} · {{ p.vehicle.registrationNo }} }
+              @if (p.property) { {{ label(p.property.propertyType) }} · {{ p.property.addressLine1 }}, {{ p.property.city }} }
+            </span>
+            <small class="muted">
+              {{ label(p.claimType) }} · cover {{ money(p.sumInsured, p.currencyCode) }} · until {{ date(p.endDate) }}
+              @if (p.status !== 'ACTIVE') { <span class="bad-text">· {{ label(p.status) }}</span> }
+            </small>
+          </label>
+        }
+      </div>
+    } @else {
+      <p class="muted">Loading your policies…</p>
+    }
+  </section>
+
+  @if (policy(); as p) {
+    <section class="card">
+      <h2>2. What happened?</h2>
+      <div class="grid2">
+        <label>
+          Cause
+          <select name="lossCause" [(ngModel)]="form.lossCause" required>
+            <option value="" disabled>Choose…</option>
+            @for (c of lossCauses(); track c.code) {
+              <option [value]="c.code">{{ c.name }}</option>
+            }
+          </select>
+        </label>
+        <label>
+          When
+          <input name="incidentAt" type="datetime-local" [max]="maxIncident" [(ngModel)]="form.incidentAt" required />
+        </label>
+      </div>
+      <label>
+        Where
+        <input name="incidentLocation" [(ngModel)]="form.incidentLocation" required maxlength="500" placeholder="Street, town" />
+      </label>
+      <label>
+        Tell us what happened
+        <textarea name="description" rows="4" [(ngModel)]="form.description" required maxlength="5000"></textarea>
+      </label>
+      <label class="narrow">
+        Amount you are claiming ({{ p.currencyCode }}, optional)
+        <input name="claimedAmount" type="number" min="0.01" step="0.01" [(ngModel)]="form.claimedAmount" />
+      </label>
+    </section>
+
+    @if (p.claimType === 'MOTOR') {
+      <section class="card">
+        <h2>3. The driver and others involved</h2>
+        <div class="grid2">
+          <label>Driver's name <input name="driverName" [(ngModel)]="motor.driverName" required maxlength="200" /></label>
+          <label>Driving licence no. <input name="driverLicenseNo" [(ngModel)]="motor.driverLicenseNo" maxlength="50" /></label>
+        </div>
+        <label class="check"><input type="checkbox" name="driverIsPolicyholder" [(ngModel)]="motor.driverIsPolicyholder" /> The policyholder was driving</label>
+        <label class="check"><input type="checkbox" name="thirdPartyInvolved" [(ngModel)]="motor.thirdPartyInvolved" /> Another vehicle or person was involved</label>
+        @if (motor.thirdPartyInvolved) {
+          <label>Their details (name, vehicle, insurer)
+            <textarea name="thirdPartyDetails" rows="2" [(ngModel)]="motor.thirdPartyDetails" maxlength="2000"></textarea>
+          </label>
+        }
+        <div class="grid2">
+          <label>Police report no. <input name="policeReportNo" [(ngModel)]="motor.policeReportNo" maxlength="100" /></label>
+          <label>Preferred workshop <input name="preferredWorkshop" [(ngModel)]="motor.preferredWorkshop" maxlength="200" /></label>
+        </div>
+      </section>
+    } @else {
+      <section class="card">
+        <h2>3. The damage</h2>
+        <label>What was damaged
+          <textarea name="damagedItems" rows="3" [(ngModel)]="property.damagedItems" required maxlength="5000"></textarea>
+        </label>
+        <label class="check"><input type="checkbox" name="habitable" [(ngModel)]="property.habitable" /> The home can still be lived in</label>
+        <label class="check"><input type="checkbox" name="emergencyRepairsDone" [(ngModel)]="property.emergencyRepairsDone" /> Emergency repairs have been done</label>
+      </section>
+    }
+
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <div class="actions-row">
+      <p class="muted">You can upload photos and documents on the next page.</p>
+      <button class="primary" type="submit" [disabled]="busy() || f.invalid">{{ busy() ? 'Submitting…' : 'Submit claim' }}</button>
+    </div>
+  }
+</form>

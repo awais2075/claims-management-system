@@ -1,0 +1,27 @@
+@if (auth.isSignedIn()) {
+  <header class="topbar">
+    <a class="brand" routerLink="/">Claims Portal</a>
+    <nav>
+      @if (auth.isClaimant()) {
+        <a routerLink="/my-claims" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">My claims</a>
+        <a routerLink="/my-claims/new" routerLinkActive="active">Make a claim</a>
+      }
+      @if (auth.isStaff()) {
+        <a routerLink="/work" routerLinkActive="active">Work queue</a>
+      }
+      @if (auth.isSupervisor()) {
+        <a routerLink="/supervisor" routerLinkActive="active">Claims load</a>
+      }
+    </nav>
+    <div class="who">
+      <div>
+        <strong>{{ auth.user()?.fullName }}</strong>
+        <small>{{ roleSummary() }}</small>
+      </div>
+      <button class="link" (click)="signOut()">Sign out</button>
+    </div>
+  </header>
+}
+<main>
+  <router-outlet />
+</main>

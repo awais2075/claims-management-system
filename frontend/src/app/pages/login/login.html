@@ -1,0 +1,28 @@
+<div class="login">
+  <form class="card" (ngSubmit)="submit()" #f="ngForm">
+    <h1>Claims Portal</h1>
+    <p class="muted">Sign in to make a claim or work on claims.</p>
+    <label>
+      Email
+      <input name="email" type="email" [(ngModel)]="email" required autocomplete="username" autofocus />
+    </label>
+    <label>
+      Password
+      <input name="password" type="password" [(ngModel)]="password" required autocomplete="current-password" />
+    </label>
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <button class="primary" type="submit" [disabled]="busy() || f.invalid">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+
+    <details class="samples">
+      <summary>Sample accounts (development)</summary>
+      <p class="muted">Password for all: <code>Claims#2026</code></p>
+      <ul>
+        @for (s of samples; track s.email) {
+          <li><button type="button" class="link" (click)="useSample(s.email)">{{ s.email }}</button> {{ s.who }}</li>
+        }
+      </ul>
+    </details>
+  </form>
+</div>
