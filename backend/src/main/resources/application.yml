@@ -14,7 +14,8 @@ spring:
     open-in-view: false
 
   flyway:
-    locations: classpath:db/migration
+    # db/migration: schema. db/seed: reference data, loaded in every environment (D19).
+    locations: classpath:db/migration, classpath:db/seed
 
 server:
   port: ${SERVER_PORT:8080}

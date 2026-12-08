@@ -1,0 +1,6 @@
+package com.claims.backend.model.enums;
+
+/** Kinds of entries in the append-only claim trail (D7). Stored as text. */
+public enum ClaimEventType {
+    SUBMITTED, STATUS_CHANGED, PICKED_UP, RELEASED, REASSIGNED, DOCUMENT_REQUESTED, DOCUMENT_UPLOADED, SURVEY_SCHEDULED, SURVEY_COMPLETED, CLAIM_APPROVED, APPROVAL_REFUSED_OVER_LIMIT, NOTE_ADDED, NOTIFICATION_SENT, AMOUNT_CHANGED
+}
