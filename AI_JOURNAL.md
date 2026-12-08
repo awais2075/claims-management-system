@@ -65,6 +65,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 57 | 2026-12-08 17:29 | Commit and push SOLUTION.md | Accepted | |
 | 58 | 2026-12-08 17:31 | Is the solution enough? | Answered | |
 | 59 | 2026-12-08 17:33 | Final push, including the root pom.xml | Accepted | Root pom builds the backend from the repository root |
+| 60 | 2026-12-08 17:35 | Create the submission ZIP | Accepted | Guidelines ask for a ZIP of the write-up, journal and supporting docs |
+| 61 | 2026-12-08 17:38 | Commit and push the journal | Accepted | Keep the repository in step with the submission ZIP |
 
 ## Entries
 
@@ -1062,3 +1064,26 @@ The user stopped the backend and frontend servers before asking.
 - **Journal:** entries #55–#59 committed and pushed with it.
 
 **Outcome:** Accepted. The working tree is clean.
+
+### 60. Submission ZIP — 2026-12-08 17:35
+
+**Request:** "create the zip file for submission"
+
+**What was done:** created `claims-platform-submission.zip` next to the project folder, outside the repository. It contains:
+- `00_SUBMISSION.md`: an index, with the repository URL and commit, and what each file is;
+- `SOLUTION.md`;
+- `AI_JOURNAL.md`;
+- `README.md`;
+- `docs/db-design.md`.
+
+The source code is in the Git repository, which the brief asks for, so it isn't duplicated in the ZIP.
+
+**Outcome:** Accepted.
+
+### 61. Push the journal — 2026-12-08 17:38
+
+**Request:** "commit and push the journal"
+
+**What was done:** committed `AI_JOURNAL.md` (entries #60 and #61) and pushed it to `main`. The submission ZIP was made before this entry, so its copy of the journal ends at #60.
+
+**Outcome:** Accepted.
