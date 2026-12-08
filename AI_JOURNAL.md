@@ -60,6 +60,11 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 52 | 2026-12-08 17:08 | Kafka broker for email sending | Accepted | |
 | 53 | 2026-12-08 17:15 | Push the backend changes (Kafka email) | Accepted | |
 | 54 | 2026-12-08 17:17 | Push the frontend and the run instructions | Accepted | |
+| 55 | 2026-12-08 17:20 | Compare the app with the assessment guidelines and brief | Answered | |
+| 56 | 2026-12-08 17:24 | Draft SOLUTION.md | Accepted | Required by the assessment guidelines; was a placeholder |
+| 57 | 2026-12-08 17:29 | Commit and push SOLUTION.md | Accepted | |
+| 58 | 2026-12-08 17:31 | Is the solution enough? | Answered | |
+| 59 | 2026-12-08 17:33 | Final push, including the root pom.xml | Accepted | Root pom builds the backend from the repository root |
 
 ## Entries
 
@@ -976,3 +981,84 @@ These stay in the working copy, uncommitted.
 The root `pom.xml` is still left out (undecided).
 
 **Outcome:** Accepted.
+
+### 55. App vs the assessment guidelines — 2026-12-08 17:20
+
+**Request:** "how this app is differ from @/tmp/instructioins/Assessment Guidelines & Expectations.docx"
+
+**What was done:** read the guidelines, and the brief they refer to (`V2_FullStack_candidate_assessment_brief.docx`), and compared both with the repository.
+
+**Gaps found:**
+- **Write-up:** `SOLUTION.md` is still a placeholder; the write-up is required.
+- **Liability exposure:** not shown anywhere.
+- **Performance:** team performance isn't visible in the UI.
+- **Live updates:** the screens don't update live.
+- **Journal:** entries #12 and #14 are still marked Pending, and the summary table's Reason column is empty in 42 of 54 rows.
+- **Diagram:** there's no architecture diagram.
+- **Time:** about 4.4 hours had passed against the 5-hour cap.
+
+No code changed.
+
+**Outcome:** Answered.
+
+### 56. Draft SOLUTION.md — 2026-12-08 17:24
+
+**Request:** "yes, draft the SOLUTION.md"
+
+**What was done:** wrote `SOLUTION.md`, drawn from `docs/db-design.md`, the journal and the code. Sections:
+1. what was built and what wasn't;
+2. assumptions;
+3. architecture, with a diagram: one service and why, REST versus Kafka, and the outbox;
+4. domain model, with a diagram;
+5. claim workflow, with a diagram;
+6. security, including the Keycloak reversal;
+7. frontend: one app for two kinds of user, the API contract, asynchronous handling;
+8. logging and metrics;
+9. the officer's view, stating that liability exposure and team performance views aren't built;
+10. testing;
+11. trade-offs;
+12. working with the AI (the main challenges);
+13. next steps.
+
+Two user messages before this request were blocked by a safety check, and the assistant couldn't see them.
+
+**Outcome:** Accepted. A draft for the user to review. Not committed.
+
+### 57. Push SOLUTION.md — 2026-12-08 17:29
+
+**Request:** "commit and push the SOLUTION.md"
+
+**What was done:** commit `e7e8f3f` was pushed to `main`, with `SOLUTION.md` only. The journal (#55–#57) and the root `pom.xml` were left uncommitted.
+
+**Outcome:** Accepted.
+
+### 58. Is the solution enough? — 2026-12-08 17:31
+
+**Request:** "is this solution enought ?"
+
+**Answer:**
+- **Verdict:** yes, it's enough to submit. It covers the backend-first brief, a working frontend, REST and Kafka with reasons, the write-up and the journal.
+- **Time:** about 4 h 35 min had passed against the 5-hour cap.
+- **Before submitting:**
+  - commit the journal;
+  - fill in the empty Reason cells and resolve #12 and #14;
+  - decide on the root `pom.xml`;
+  - create the ZIP.
+- **Optional if time allows:** a liability exposure tile (about 20 minutes).
+- **Prepare for the walkthrough:** exposure, Kafka covering emails only, one service, the contract, live updates, the Keycloak reversal.
+
+The user stopped the backend and frontend servers before asking.
+
+**Outcome:** Answered.
+
+### 59. Final push and the root pom.xml — 2026-12-08 17:33
+
+**Request:** "do the last push and the pom.xml"
+
+**What was done:**
+- **Decided:** the root `pom.xml`, untracked and undecided until now, is committed unchanged. It's an aggregator (`<packaging>pom</packaging>`) whose only module is `backend`.
+- **Checked:** `./backend/mvnw -f pom.xml -DskipTests package` from the repository root builds `backend/target/claims-backend-0.0.1-SNAPSHOT.jar`.
+- **Noted, not changed:** its groupId (`com.companyab.claims`) differs from the backend's (`com.claims`). This is cosmetic: an aggregator doesn't need to match.
+- **Journal:** entries #55–#59 committed and pushed with it.
+
+**Outcome:** Accepted. The working tree is clean.
