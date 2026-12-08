@@ -34,31 +34,23 @@ docker compose down -v          # remove the container and delete the data
 It listens on `localhost:5432` with database, user and password `claims`.
 Override them with `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` and `DB_PORT`.
 
-### Keycloak (sign-in and roles)
+#### Sample accounts
 
-Keycloak runs in Docker Compose next to PostgreSQL:
+All use the password `Claims#2026` (local development only). They're seeded by
+Flyway: people and policies in `db/seed/V3__sample_accounts.sql`, password hashes
+and staff roles in `db/seed/V5__sample_passwords_and_roles.sql`.
 
-```bash
-docker compose up -d --wait     # starts PostgreSQL and Keycloak
-```
+| Sign in as | Who | Roles |
+|------------|-----|-------|
+| `claimant.<market>@example.com` | One claimant per market (`sg`, `my`, `hk`, `th`, `id`, `ph`), each with a motor and a property policy | `CLAIMANT` |
+| `reviewer.<market>@example.com` | Reviewer in that market | e.g. `SG_REVIEWER` |
+| `surveyor.<market>@example.com` | Surveyor in that market | e.g. `SG_SURVEYOR` |
+| `supervisor.<market>@example.com` | Supervisor in that market | e.g. `SG_SUPERVISOR` |
+| `reviewer.sgmy@example.com` | Reviewer working in two markets | `SG_REVIEWER`, `MY_REVIEWER` |
+| `admin@example.com` | Regional admin | `ADMIN` in all six markets |
 
-| What | Where |
-|------|-------|
-| Admin console | http://localhost:8180 (user `admin`, password `admin`; override with `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`) |
-| Realm | `claims`, imported from `keycloak/realm/claims-realm.json` |
-| Roles | `CLAIMANT`, plus `{MARKET}_{ROLE}` for each market, e.g. `SG_REVIEWER`, `MY_SUPERVISOR` (25 in all) |
-| Clients | `claims-frontend` (Angular sign-in, http://localhost:4200) and `claims-backend` (read-only access to users and roles; dev secret `claims-backend-dev-secret`) |
-
-Keycloak stores its data in a `keycloak` database on the same PostgreSQL server.
-On a fresh volume it's created automatically by `docker/postgres/init`. On an older
-volume, create it once with `docker exec claims-postgres createdb -U claims keycloak`.
-
-The realm file is imported only when the realm doesn't exist yet. To re-import after
-editing it, delete the `claims` realm in the admin console and restart Keycloak with
-`docker compose up -d --force-recreate keycloak`.
-
-The settings are for local development only: plain HTTP, default admin password
-and a fixed client secret.
+`claimant.sg@example.com` also holds a lapsed motor policy (`POL-SG-M-0003`), for
+testing that claims on inactive policies are refused.
 
 ### Backend
 
@@ -83,3 +75,64 @@ Set `LOG_FORMAT=ecs` (or `logstash`) to switch console logs to JSON.
 ### Frontend
 
 _To be written once the Angular app exists._
+
+### Sign-in
+
+The backend signs people in and issues its own JWT access token (D26). Every other
+API call needs it as `Authorization: Bearer <token>`; the backend checks its
+signature, issuer and expiry.
+
+```bash
+# Sign in: returns accessToken, expiresIn (seconds) and the user with their roles
+TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"claimant.sg@example.com","password":"Claims#2026"}' \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin)["accessToken"])')
+
+# Is the token valid? 200 with who it belongs to, or 401 (the WWW-Authenticate header says why)
+curl -i http://localhost:8080/api/auth/me -H "Authorization: Bearer $TOKEN"
+```
+
+| Response | When |
+|----------|------|
+| 200 | Signed in |
+| 400 | Email or password missing |
+| 401 | Wrong email or password, or the account isn't active (one message for all, so emails can't be probed) |
+
+The token's `roles` claim is `CLAIMANT` for claimants, or `{MARKET}_{ROLE}` per
+grant for staff, e.g. `SG_REVIEWER`. Tokens last 1 hour (`JWT_TTL`). They're
+signed with `JWT_SECRET` (at least 32 bytes); the default in `application.yml`
+is for local development only, so set your own anywhere else.
+
+### Claims API
+
+`POST /api/claims` submits a claim. It needs a claimant's access token (role
+`CLAIMANT`, see Sign-in) and accepts only that claimant's own policies.
+
+```json
+{
+  "policyId": "30000000-0000-0000-0000-000000000001",
+  "lossCause": "COLLISION",
+  "incidentAt": "2026-12-07T09:30:00+08:00",
+  "incidentLocation": "PIE towards Changi, exit 9",
+  "description": "Rear-ended in slow traffic.",
+  "claimedAmount": 2450.50,
+  "motor": { "driverName": "Wei Ling Tan", "driverIsPolicyholder": true, "thirdPartyInvolved": false }
+}
+```
+
+Send `motor` for a motor policy, or `property` (`damagedItems`, `habitable`,
+`emergencyRepairsDone`) for a property policy. Loss causes per claim type are in
+`claims.types` in `application.yml`.
+
+| Response | When |
+|----------|------|
+| 201 | Created, with claim number such as `SG-MOT-2026-000001` |
+| 400 | Missing or invalid fields, listed under `errors` |
+| 401 | No valid token |
+| 403 | Signed in, but not a claimant |
+| 404 | Policy doesn't exist or isn't the caller's |
+| 422 | Business rule broken; `code` is `POLICY_NOT_ACTIVE`, `INCIDENT_OUTSIDE_COVER`, `INVALID_LOSS_CAUSE` or `DETAILS_DONT_MATCH_POLICY` |
+
+Each new claim starts as `SUBMITTED / RECEIVED`, with a `SUBMITTED` trail entry and a
+queued `CLAIM_SUBMITTED` email.
+

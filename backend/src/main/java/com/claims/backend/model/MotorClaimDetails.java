@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.util.UUID;
+import org.springframework.data.domain.Persistable;
 
 /**
  * What happened in a motor incident. The vehicle comes from the policy.
@@ -13,7 +14,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "motor_claim_details")
-public class MotorClaimDetails extends AuditableEntity {
+public class MotorClaimDetails extends AuditableEntity implements Persistable<UUID> {
 
     /** Same id as the claim. */
     @Id
@@ -106,5 +107,19 @@ public class MotorClaimDetails extends AuditableEntity {
 
     public void setPreferredWorkshop(String preferredWorkshop) {
         this.preferredWorkshop = preferredWorkshop;
+    }
+
+    @Override
+    public UUID getId() {
+        return claimId;
+    }
+
+    /**
+     * The id is the claim's, set before saving, so Spring Data can't use a null id to spot
+     * a new row. It's new until auditing has set createdAt, so save() inserts, not merges.
+     */
+    @Override
+    public boolean isNew() {
+        return getCreatedAt() == null;
     }
 }

@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.util.UUID;
+import org.springframework.data.domain.Persistable;
 
 /**
  * What happened in a property incident. The property comes from the policy.
@@ -13,7 +14,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "property_claim_details")
-public class PropertyClaimDetails extends AuditableEntity {
+public class PropertyClaimDetails extends AuditableEntity implements Persistable<UUID> {
 
     /** Same id as the claim. */
     @Id
@@ -66,5 +67,19 @@ public class PropertyClaimDetails extends AuditableEntity {
 
     public void setEmergencyRepairsDone(boolean emergencyRepairsDone) {
         this.emergencyRepairsDone = emergencyRepairsDone;
+    }
+
+    @Override
+    public UUID getId() {
+        return claimId;
+    }
+
+    /**
+     * The id is the claim's, set before saving, so Spring Data can't use a null id to spot
+     * a new row. It's new until auditing has set createdAt, so save() inserts, not merges.
+     */
+    @Override
+    public boolean isNew() {
+        return getCreatedAt() == null;
     }
 }

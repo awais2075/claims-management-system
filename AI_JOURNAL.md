@@ -44,6 +44,12 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 36 | 2026-12-08 14:52 | Commit and push entities, migrations and design changes | Accepted | |
 | 37 | 2026-12-08 14:53 | Add Keycloak to docker-compose | Accepted | |
 | 38 | 2026-12-08 14:58 | Commit and push Keycloak setup | Accepted | |
+| 39 | 2026-12-08 14:59 | Add sample claimant and staff accounts to the seed | Accepted | |
+| 40 | 2026-12-08 15:13 | Claim creation REST API; seed Postgres and Keycloak; test | Accepted | |
+| 41 | 2026-12-08 15:20 | Use var for locals; layer packages (controller, service, repository, dto.request, dto.response); repositories instead of EntityManager | Challenged | `var` (available since Java 10) removes repeated class names from local declarations; packages by layer make each class easy to find; one data-access style (Spring Data repositories) instead of mixing repositories with EntityManager |
+| 42 | 2026-12-08 15:36 | How to test a token live; PKCE verification failed | Corrected | |
+| 43 | 2026-12-08 15:43 | Remove Keycloak; back to our own roles, permissions and sign-in | Challenged | Keycloak has some configuration issues, and because of time constraints we go back to the previous decision |
+| 44 | 2026-12-08 15:43 | Commit and push sign-in, claims API and Keycloak removal | Accepted | |
 
 ## Entries
 
@@ -502,5 +508,161 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 **Request:** "commit and push it"
 
 **What was done:** Committed `docker-compose.yml`, `docker/postgres/init/`, `keycloak/realm/claims-realm.json`, `README.md`, `docs/db-design.md` and this journal (#37, #38), and pushed to `origin/main`. The root `pom.xml` was left out again.
+
+**Outcome:** Accepted.
+
+### 39. Sample accounts — 2026-12-08 14:59
+
+**Request:** "add sample claimant and staff accounts to the seed"
+
+**What was done:** Generated both halves from one list, so the ids always match:
+- `keycloak/realm/claims-realm.json`: 26 users, each with a fixed id, the local password `Claims#2026` and their realm roles.
+- `db/seed/V3__sample_accounts.sql`: the matching 26 `users` rows (`external_id` = the Keycloak id), 13 policies, 7 vehicles and 6 properties.
+
+**The people:**
+- 6 claimants, one per market. Each holds an active motor and an active property policy, with local registration formats, addresses and currencies. The SG claimant also has a lapsed motor policy, for testing refusals.
+- 18 staff: a reviewer, a surveyor and a supervisor per market.
+- A regional admin with ADMIN in all six markets.
+- A reviewer in both SG and MY, showing one person with roles in two markets.
+- Emails are `role.market@example.com` (reserved example domain), names fictional.
+- Active policies run 2026-07-01 to 2027-06-30. Sums insured and deductibles are rough local-currency figures.
+- Hong Kong has no postal codes, but the column is required, so the HK property uses `000000`.
+
+**Assistant's choices, for review:** the set of people, the shared password, and using the same UUID for `users.id` and the Keycloak id.
+
+**Checked:**
+- `./mvnw verify` passes, with Flyway applying V1 to V3.
+- The Keycloak realm was re-imported (it held only imported data) and has 26 users. `SG_REVIEWER` is held by `reviewer.sg` and `reviewer.sgmy`, and ids match the seed.
+- Through the real login form, `claimant.sg@example.com` signs in with the right password and is refused with a wrong one.
+
+**Also:** `README.md` lists the sample accounts. Not committed.
+
+**Outcome:** Accepted.
+
+### 40. Claim creation API — 2026-12-08 15:13
+
+**Request:** "create a claim creation rest-api; also seed the data into postgres and keykloak; and share the results after testing"
+
+**What was done:**
+- **Security (brought forward from "later"):** Spring Security as an OAuth2 resource server accepting Keycloak tokens. Realm roles map to `ROLE_*`. The token subject is matched to `users.external_id`. No HTTP Basic, stateless, actuator health and API docs open.
+- **Auditing:** `created_by` and `updated_by` now record the signed-in user, falling back to SYSTEM.
+- **`POST /api/claims`** (claimants only). It checks:
+  - the policy is the caller's (otherwise 404, so policy ids can't be probed);
+  - the policy is ACTIVE;
+  - the incident date falls within cover;
+  - the loss cause is configured for the claim type;
+  - the details match the policy type.
+- **On success** it writes, in one transaction:
+  - the claim (`SUBMITTED/RECEIVED`), numbered per market, type and year by an atomic upsert;
+  - the motor or property details;
+  - the `SUBMITTED` trail event;
+  - a `CLAIM_SUBMITTED` email in the outbox.
+- **Errors:** RFC 9457 problem responses (400 lists fields, 422 carries a `code`).
+- **Configuration:** claim types and loss causes added to `application.yml` (D23).
+- **Seeding:** ran the backend on the Compose PostgreSQL. Flyway applied V1 to V3: 27 users including SYSTEM, 13 policies, 46 transitions. Keycloak already had the 26 accounts (#39).
+
+**Assistant's choices, for review:** security brought forward, 404 for other people's policies, the incident date judged in the claimant's own UTC offset, and the claim number format `SG-MOT-2026-000001`.
+
+**Tested:**
+- `./mvnw verify`: 12 tests pass (11 new API tests with fake tokens on a real PostgreSQL).
+- End to end with real Keycloak sign-ins through the login form: 14 of 14 checks pass. 4 claims were created (SG-MOT-2026-000001 and -000002, SG-PRP-2026-000001, MY-MOT-2026-000001), audited as the claimant, each with a trail entry and a pending email. The refusals returned 422 ×4, 404, 400 ×2, 403 and 401 ×2.
+
+**Also:** made `TestcontainersConfiguration` public for tests in sub-packages. README has a Claims API section. Not committed.
+
+**Outcome:** Accepted.
+
+### 41. var, layer packages, repositories — 2026-12-08 15:20
+
+**Request:** "use var instead of class names (as java9 onwards we have this optioin) also update packages like controller, service, repository, dto.request, dto.response also use the repository instead of entitymanager; make it as challenge and reason"
+
+**Challenged:** the previous step (#40) wrote explicit local types, grouped the claim code into a feature package (`claim`, `claim.dto`), and saved some rows through `EntityManager.persist` while others used repositories.
+
+**Reason (user's):**
+- `var` removes the repeated class name from local declarations.
+- Packages by layer make each class easy to find.
+- Spring Data repositories everywhere give one data-access style instead of a mix.
+
+**What was done:**
+- **`var`:** used for every local variable in the new code (controller, service, repository, error handler, security, config and tests). Fields, parameters and return types keep their types, since `var` only applies to locals. A scan found no explicitly typed locals left. Note: `var` arrived in Java 10, not 9. The project is on 21.
+- **Packages:**
+  - `controller.ClaimController`
+  - `service.ClaimService`
+  - `dto.request.CreateClaimRequest`
+  - `dto.response.ClaimResponse`
+  - `repository` (now also `MotorClaimDetailsRepository`, `PropertyClaimDetailsRepository`, `ClaimEventRepository`, `NotificationRepository`)
+  - The test moved to `controller.ClaimControllerTest`. The old `claim` package is gone.
+- **Repositories:** `ClaimService` no longer uses `EntityManager`.
+  - The two detail entities use the claim's id as their own, set before saving. Spring Data's `save()` would therefore treat them as existing and merge them (a SELECT before the INSERT).
+  - They now implement `Persistable` and count as new until auditing has set `createdAt`, so `save()` does a plain insert.
+
+**Tested:**
+- `./mvnw verify`: 12 tests pass.
+- End to end with real Keycloak sign-ins: 14 of 14 checks pass.
+- PostgreSQL's table statistics show the detail tables were inserted into (motor 9, property 3, matching their rows) with no reads during saves.
+
+**Outcome:** Challenged, applied. Not committed.
+
+### 42. Testing a token live — 2026-12-08 15:36
+
+**Request:** "okay, how can I test the user has valid auth-token or not ? in live", then "PKCE Verification failed".
+
+**What was done:**
+- Gave three checks:
+  - Keycloak `userinfo` (200 or 401);
+  - the backend itself (400 or 403 means the token is valid, 401 means invalid, with the reason in `WWW-Authenticate`);
+  - decoding the token.
+- Found that Keycloak introspection reports even valid tokens as inactive, because frontend tokens have no `aud` for `claims-backend` (the audience gap).
+
+**Mistake:** the first instructions used a hard-coded PKCE verifier and challenge, quoted from memory as the RFC 7636 example. They don't match, so Keycloak rightly refused the code exchange ("PKCE verification failed").
+
+**Fix:** generate the pair in the user's shell with `openssl`. The full flow (generate, sign in, exchange, then userinfo 200 and backend 400) was tested in zsh before being shared.
+
+**Outcome:** Corrected. No code changes.
+
+### 43. Keycloak removed; back to the previous decision — 2026-12-08 15:43
+
+**Request:** "okay, remove the keyklaok and move it back to the previous decision; reason (keyloak has some configuration issues and because of time constraint) add this reason"
+
+**Challenged:** D25 (#33, #34), which moved sign-in, roles and permissions to Keycloak. The user reversed it and went back to the previous decision: D2 and D3, with our own tables.
+
+**User's reason:** Keycloak has some configuration issues (the admin API needed the `kc-admin-api` scope and `view-realm` (#37), introspection rejected valid tokens, and the PKCE steps for a token were awkward (#42)), and because of time constraints.
+
+**What was done:**
+- **Keycloak removed:** the `keycloak` service from `docker-compose.yml`, `keycloak/realm/` (including the sample users from #39), and `docker/postgres/init` (which only created Keycloak's database). Removed the container and dropped the `keycloak` database.
+- **Database:** two new migrations. V1 to V3 were left as they are, because they had already been applied and Flyway would refuse changed files.
+  - `db/migration/V4__roles_permissions_and_passwords.sql` restores `roles`, `permissions`, `role_permissions` and `staff_market_roles` (with a trigger so only staff hold roles). It adds `users.password_hash` (null for SYSTEM, checked), drops `users.external_id`, seeds the 4 roles, 9 permissions (including `USER_MANAGE` again) and the original role-to-permission matrix, and restores the 3 foreign keys D25 dropped: `approval_limits.role_code`, `claim_assignments.assignment_role` and `claim_status_transitions.required_permission`.
+  - `db/seed/V5__sample_passwords_and_roles.sql`: a BCrypt hash of `Claims#2026` for each of the 26 sample accounts, made with Spring Security's encoder, plus 26 staff role grants (the same people and roles as the realm had).
+  - Back to 23 tables.
+- **Entities:** restored `Role`, `Permission`, `RolePermission` (+ id) and `StaffMarketRole` (+ id). `User.externalId` became `passwordHash`. New repositories: `RoleRepository`, `PermissionRepository`, `StaffMarketRoleRepository`, and `UserRepository.findByEmail` (case-insensitive).
+- **Sign-in (D26):**
+  - `POST /api/auth/login` checks the email and password and returns an access token.
+  - The token is the backend's own JWT: HS256, issuer `claims-backend`, 1 hour by default. Its subject is `users.id`, and its `roles` are `CLAIMANT` or one `{MARKET}_{ROLE}` per grant.
+  - Every other call is checked for signature, issuer and expiry.
+  - `GET /api/auth/me` answers "is my token valid?" (from #42).
+  - One 401 message for every failed sign-in, and an unknown email still runs a password check, so emails can't be probed. Sign-in sets `last_login_at`.
+  - The secret comes from `JWT_SECRET` (at least 32 bytes) and the lifetime from `JWT_TTL`. The default secret is for local development only.
+  - `CurrentUser` now reads the user id straight from the token.
+- **Docs:** `docs/db-design.md`: D2 and D3 restored, D25 struck through as reversed, D26 added, the four tables back in §4.2 and the diagram, seeding and foreign key notes updated. `README.md`: Keycloak section replaced by a Sign-in section, and the sample accounts point to V3 and V5.
+
+**Tested:**
+- `./mvnw verify`: 22 tests pass, including 10 new sign-in tests: login, `me`, staff roles, a real token submitting a claim or getting 403, wrong password and unknown email both 401 with the same message, missing fields, and refusal of no token, a tampered token, an expired token, another key and another issuer.
+- Live on the local database: Flyway applied V4 and V5 on top of the existing data, and 10 of 10 checks passed. Claimant, multi-market reviewer and admin (6 roles) signed in; the claimant's token submitted SG-MOT-2026-000007; the reviewer got 403; wrong password, unknown email, no token and a tampered token got 401.
+
+**Trade-offs accepted:** no password reset, MFA, SSO or sign-in rate limiting yet. Role changes apply at the next sign-in, since roles are in the token for its 1-hour life.
+
+**Outcome:** Challenged. Back to the previous decision (D2, D3) plus our own sign-in (D26). Not committed.
+
+### 44. Commit and push — 2026-12-08 15:43
+
+**Request:** "commit and push it"
+
+**What was done:** Committed the work from #39 to #44 and pushed it to `origin/main`:
+- sample accounts;
+- the claim creation API;
+- `var`, layer packages and repositories;
+- Keycloak removed;
+- our own roles, permissions and JWT sign-in.
+
+The root `pom.xml` was left out again (still undecided).
 
 **Outcome:** Accepted.

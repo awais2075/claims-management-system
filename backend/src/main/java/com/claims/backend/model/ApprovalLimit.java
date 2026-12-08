@@ -15,7 +15,7 @@ import java.math.BigDecimal;
 @Table(name = "approval_limits")
 public class ApprovalLimit extends AuditableEntity {
 
-    /** A staff role name such as REVIEWER, matching the Keycloak roles (D25). */
+    /** A staff role code such as REVIEWER (D2). */
     @Id
     @Column(updatable = false)
     private String roleCode;

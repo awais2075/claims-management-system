@@ -36,9 +36,8 @@ public class User extends AuditableEntity {
     @Column(nullable = false, unique = true)
     private String email;
 
-    /** The user's Keycloak id (D25). Null for the SYSTEM user. */
-    @Column(unique = true)
-    private String externalId;
+    /** BCrypt hash of the sign-in password (D26). Null for the SYSTEM user, who can't sign in. */
+    private String passwordHash;
 
     @Column(nullable = false)
     private String fullName;
@@ -81,12 +80,12 @@ public class User extends AuditableEntity {
         this.email = email;
     }
 
-    public String getExternalId() {
-        return externalId;
+    public String getPasswordHash() {
+        return passwordHash;
     }
 
-    public void setExternalId(String externalId) {
-        this.externalId = externalId;
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 
     public String getFullName() {

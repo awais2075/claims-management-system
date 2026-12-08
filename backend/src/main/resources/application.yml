@@ -45,3 +45,34 @@ logging:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+# Access tokens the backend issues at sign-in and checks on every call (D26).
+# The default secret is for local development only: set JWT_SECRET anywhere else.
+claims:
+  jwt:
+    issuer: claims-backend
+    secret: ${JWT_SECRET:local-dev-only-secret-change-me-0123456789}
+    access-token-ttl: ${JWT_TTL:1h}
+
+  # Claim types and their loss causes (D23). Never remove or rename a cause that claims use.
+  types:
+    MOTOR:
+      short-code: MOT
+      loss-causes:
+        COLLISION: Collision
+        THEFT: Theft of vehicle
+        FIRE: Fire
+        FLOOD: Flood
+        WINDSCREEN: Windscreen damage
+        VANDALISM: Vandalism
+        THIRD_PARTY_DAMAGE: Third-party damage
+    PROPERTY:
+      short-code: PRP
+      loss-causes:
+        FIRE: Fire
+        FLOOD: Flood
+        STORM: Storm or typhoon
+        BURGLARY: Burglary or theft
+        WATER_DAMAGE: Water damage
+        EARTHQUAKE: Earthquake
+        ACCIDENTAL_DAMAGE: Accidental damage

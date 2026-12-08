@@ -29,8 +29,8 @@ and sign-up (all accounts are pre-seeded).
 | # | Decision | Why |
 |---|----------|-----|
 | D1 | One `users` table with `user_type` = `CLAIMANT` or `STAFF` (plus one built-in `SYSTEM` user, D21) | One login, one email per person, as requested. Staff-only fields are nullable and enforced with a check constraint. |
-| D2 | Staff roles are granted **per market**. **Now held in Keycloak (D25).** | A person can be a reviewer in SG and MY but nothing in TH. Access checks are always "role + market". |
-| D3 | Roles map to **permissions**. **Now a mapping in `application.yml` (D25).** | Rules like "who can reassign" depend on permissions, not hard-coded role names, so adding a role needs no code change. |
+| D2 | Staff roles are granted **per market** (`staff_market_roles`). **Restored by D26.** | A person can be a reviewer in SG and MY but nothing in TH. Access checks are always "role + market". |
+| D3 | Roles map to **permissions** (`role_permissions`). **Restored by D26.** | Rules like "who can reassign" depend on permissions, not hard-coded role names, so adding a role needs no code change. |
 | D4 | Claims use a shared `claims` table plus one detail table per type (`motor_claim_details`, `property_claim_details`) | The workflow (status, assignment, documents, trail) is shared, while type-specific fields stay typed and validated. Better than one wide table full of nulls, or untyped JSON. |
 | D5 | **Status** is what the claimant sees; **sub-status** is the internal step | Claimants see "Action required"; staff see "Documents requested". Each sub-status belongs to exactly one status. |
 | D6 | Statuses, sub-statuses and allowed transitions live in **lookup tables** with text codes | The workflow can change without a schema migration, and the database rejects invalid moves. Core codes are mirrored as Java enums. |
@@ -52,13 +52,20 @@ and sign-up (all accounts are pre-seeded).
 | D22 | **No email template table.** The four emails are written in the backend code. **Decided 2026-12-08.** | Four fixed English emails don't need a table; changing their wording is a code change. `notifications` keeps the subject actually sent, as a record. |
 | D23 | **Claim types and loss causes come from `application.yml`**, not tables. **Decided 2026-12-08.** | Two fixed claim types and a short list of causes don't need tables. The trade-off: the database can't check that a loss cause is valid, so the service does. |
 | D24 | **No document request table.** A request is the `DOCUMENTS_REQUIRED` email plus a `DOCUMENT_REQUESTED` event in the trail. **Decided 2026-12-08.** | Documents can be requested by email, and the trail already records what was asked and when. Trade-off: no per-item tracking or due dates, and staff move the claim to `DOCUMENTS_RECEIVED` themselves. |
-| D25 | **Keycloak holds sign-in, roles and role-per-market grants.** The role-to-permission mapping is in `application.yml`. Removes `roles`, `permissions`, `role_permissions`, `staff_market_roles` and `users.password_hash`. **Decided 2026-12-08.** | Roles and permissions can rely on a third-party identity provider instead of our own tables; we also get sign-in, password reset and sessions without building them. `users` stays, linked by `external_id`, because claims, policies, assignments and audit columns point to it. |
+| D25 | ~~**Keycloak holds sign-in, roles and role-per-market grants.** The role-to-permission mapping is in `application.yml`. Removes `roles`, `permissions`, `role_permissions`, `staff_market_roles` and `users.password_hash`.~~ **Reversed by D26, 2026-12-08.** | Roles and permissions can rely on a third-party identity provider instead of our own tables; we also get sign-in, password reset and sessions without building them. `users` stays, linked by `external_id`, because claims, policies, assignments and audit columns point to it. |
+| D26 | **The backend signs people in and holds roles and permissions itself** (back to D2, D3). Users sign in with email and password (BCrypt hash in `users.password_hash`); the backend issues its own signed JWT access token and checks it on every request. Keycloak is removed; `users.external_id` is dropped. **Decided 2026-12-08.** | Keycloak had configuration issues, and there isn't time to work through them. Our own tables are simple, already designed, and enough for pre-seeded accounts. Trade-off: no password reset, MFA or SSO out of the box; add them later or revisit an identity provider. |
 
 ## 3. Entity overview
 
 ```mermaid
 erDiagram
     markets ||--o{ users : "home market"
+    users ||--o{ staff_market_roles : "staff holds"
+    markets ||--o{ staff_market_roles : "in market"
+    roles ||--o{ staff_market_roles : "role"
+    roles ||--o{ role_permissions : "grants"
+    permissions ||--o{ role_permissions : ""
+    roles ||--o| approval_limits : "limit"
 
     users ||--o{ policies : "holds"
     markets ||--o{ policies : "issued in"
@@ -180,7 +187,7 @@ claims:
 | `id` | `uuid` PK | `default uuidv7()` |
 | `user_type` | `text` | `CLAIMANT`, `STAFF` or `SYSTEM` (check) |
 | `email` | `text` | Unique, case-insensitive (unique index on `lower(email)`) |
-| `external_id` | `text` null | Unique. The user's Keycloak id; null for the `SYSTEM` user (D25) |
+| `password_hash` | `text` null | BCrypt hash of the sign-in password (D26). Null for the `SYSTEM` user (check) |
 | `full_name` | `text` | |
 | `phone` | `text` null | E.164 format |
 | `home_market` | `char(2)` FK → `markets` | Claimant: where they hold policies. Staff: where they're based |
@@ -192,45 +199,51 @@ Check: `user_type = 'STAFF'` if and only if `employee_code is not null`.
 
 **The `SYSTEM` user:** exactly one row with `user_type = 'SYSTEM'` and a fixed id
 (`00000000-0000-0000-0000-000000000001`), created by the first migration. It has
-no Keycloak account and can't sign in. It's the `created_by` and `updated_by` for seed
+no password and can't sign in. It's the `created_by` and `updated_by` for seed
 data and automatic actions (D21), including its own row.
 
-**Roles and permissions live outside the database (D25).**
+**`roles`**: `REVIEWER`, `SURVEYOR`, `SUPERVISOR`, `ADMIN` (code PK, name, description).
+Claimants have no role row; `user_type = 'CLAIMANT'` is enough.
 
-*Keycloak* signs users in and holds their roles as realm roles:
-- `CLAIMANT` for every claimant;
-- one role per staff role and market, named `{MARKET}_{ROLE}`, e.g.
-  `SG_REVIEWER`, `MY_SUPERVISOR`. A person can hold several, e.g. reviewer in SG
-  and MY but nothing in TH (D2).
+**`staff_market_roles`**: which staff member holds which role in which market (D2).
 
-The roles arrive in the sign-in token, and Spring Security reads them on every
-request. Staff roles are `REVIEWER`, `SURVEYOR`, `SUPERVISOR` and `ADMIN`.
+| Column | Type | Notes |
+|--------|------|-------|
+| `user_id` | `uuid` FK → `users` | Must be a `STAFF` user (trigger) |
+| `market_code` | `char(2)` FK → `markets` | |
+| `role_code` | `text` FK → `roles` | |
+| | | PK (`user_id`, `market_code`, `role_code`) |
 
-*Permissions* are mapped from roles in the backend's `application.yml` (D3), so
-code checks permissions, never role names:
+**`permissions`** and **`role_permissions`** (D3). Code checks permissions, never role names. Starting set:
 
-```yaml
-claims:
-  permissions:
-    REVIEWER:   [CLAIM_VIEW, CLAIM_PICK_UP, CLAIM_RELEASE, CLAIM_REQUEST_DOCUMENTS, CLAIM_APPROVE, CLAIM_REJECT]
-    SURVEYOR:   [CLAIM_VIEW, CLAIM_PICK_UP, CLAIM_RELEASE, CLAIM_REQUEST_DOCUMENTS, SURVEY_RECORD]
-    SUPERVISOR: [CLAIM_VIEW, CLAIM_PICK_UP, CLAIM_RELEASE, CLAIM_REASSIGN, CLAIM_REQUEST_DOCUMENTS, CLAIM_APPROVE, CLAIM_REJECT]
-    ADMIN:      [CLAIM_VIEW]
-```
+| Permission | Reviewer | Surveyor | Supervisor | Admin |
+|------------|:--:|:--:|:--:|:--:|
+| `CLAIM_VIEW` (in own markets) | ✓ | ✓ | ✓ | ✓ |
+| `CLAIM_PICK_UP` (self-assign from queue) | ✓ | ✓ | ✓ | |
+| `CLAIM_RELEASE` (give own claim back to queue) | ✓ | ✓ | ✓ | |
+| `CLAIM_REASSIGN` (move a claim to another person) | | | ✓ | |
+| `CLAIM_REQUEST_DOCUMENTS` | ✓ | ✓ | ✓ | |
+| `SURVEY_RECORD` | | ✓ | | |
+| `CLAIM_APPROVE` (within the approval limit) / `CLAIM_REJECT` | ✓ | | ✓ | |
+| `USER_MANAGE` | | | | ✓ |
 
-A check is always "permission + market": `SG_REVIEWER` gives the reviewer
-permissions on SG claims only. Managing users and their roles is done in
-Keycloak's admin console, so there's no `USER_MANAGE` permission in the app.
+A check is always "permission + market": a reviewer in SG has the reviewer
+permissions on SG claims only.
 
-**Listing staff**, e.g. reviewers in SG when reassigning, uses Keycloak's admin
-API ("users with role `SG_REVIEWER`") and maps them to `users` rows by `external_id`.
+**Sign-in and tokens (D26).** `POST /api/auth/login` checks the email and password
+against `password_hash` and returns a JWT access token signed by the backend
+(HS256, 1 hour by default). Its subject is the `users.id`; its `roles` claim is
+`CLAIMANT` for claimants, or one `{MARKET}_{ROLE}` per `staff_market_roles` row for
+staff, e.g. `SG_REVIEWER`. Every other call sends it as `Authorization: Bearer`,
+and the backend checks its signature, issuer and expiry. Role changes take effect
+at the next sign-in.
 
 **`approval_limits`**: the most each staff role can approve (D16). One plain
 number per role, the same in every market and not tied to a currency.
 
 | Column | Type | Notes |
 |--------|------|-------|
-| `role_code` | `text` PK | A staff role name (`REVIEWER`, `SUPERVISOR`), matching the Keycloak roles; no foreign key (D25) |
+| `role_code` | `text` PK, FK → `roles` | Staff roles with `CLAIM_APPROVE` only |
 | `max_amount` | `numeric(18,2)` null | A plain number. Null means no upper limit |
 
 Example seed (placeholder numbers):
@@ -298,14 +311,10 @@ Index: (`policyholder_id`) for "my policies".
 | `city`, `state_province`, `postal_code` | `text` |
 | `ownership` | `text` (`OWNER`, `TENANT`, `LANDLORD`) |
 
-**Seeding (D19):** all accounts are pre-seeded; there is no sign-up. Seeding has
-two halves that share the same people:
-- **Keycloak** imports a realm file (`keycloak/realm/claims-realm.json`) at startup with every claimant and staff
-  account, their passwords for test environments, and their roles (`CLAIMANT`,
-  `SG_REVIEWER`, …). The file sets each Keycloak user's id.
-- **Flyway** inserts the matching `users` rows, with `external_id` set to that
-  Keycloak id, plus policies, vehicles and properties in each market, and the
-  approval limits.
+**Seeding (D19):** all accounts are pre-seeded; there is no sign-up. Flyway inserts
+the `users` rows with their password hashes, the staff role grants
+(`staff_market_roles`), policies, vehicles and properties in each market, and the
+approval limits. Roles, permissions and their mapping are reference data.
 
 Seed data lives in its own folder (`db/seed`) so it's easy to find and change,
 and it loads in every environment, because it's the only way accounts and
@@ -405,7 +414,7 @@ claim isn't a transition: it always starts in `RECEIVED`, and the
 |--------|------|-------|
 | `from_sub_status` | `text` FK | |
 | `to_sub_status` | `text` FK | |
-| `required_permission` | `text` | A permission from the `application.yml` mapping (D25). Null when the claimant does it (withdraw, upload) |
+| `required_permission` | `text` null FK → `permissions` | Null when the claimant does it (withdraw, upload) |
 | `notification_event` | `text` null | e.g. `DOCUMENTS_REQUIRED`; creates a notification when set |
 | `requires_reason` | `boolean` | Rejection, reassignment and similar moves must say why |
 | | | PK (`from_sub_status`, `to_sub_status`) |
@@ -432,7 +441,7 @@ Example rows (the full list of 46 moves is in `backend/src/main/resources/db/see
 | `id` | `uuid` PK | |
 | `claim_id` | `uuid` FK → `claims` | |
 | `assignee_id` | `uuid` FK → `users` | |
-| `assignment_role` | `text` | `REVIEWER`, `SURVEYOR` or `SUPERVISOR` (for approvals above a reviewer's limit); one active person per role |
+| `assignment_role` | `text` FK → `roles` | `REVIEWER`, `SURVEYOR` or `SUPERVISOR` (for approvals above a reviewer's limit); one active person per role |
 | `assignment_type` | `text` | `PICKED_UP`, `ASSIGNED`, `REASSIGNED` |
 | `ended_at` | `timestamptz` null | Null = still active |
 | `end_reason` | `text` null | `RELEASED`, `REASSIGNED`, `COMPLETED`, `USER_DEACTIVATED` |

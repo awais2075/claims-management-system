@@ -27,7 +27,7 @@ public class ClaimStatusTransition extends AuditableEntity {
     @Column(updatable = false)
     private String toSubStatus;
 
-    /** A permission from the application.yml mapping (D25). Null when the claimant makes the move. */
+    /** A permission code (D3). Null when the claimant makes the move. */
     private String requiredPermission;
 
     /** The email to send, if any. */
