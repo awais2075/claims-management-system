@@ -19,6 +19,18 @@ spring:
       max-file-size: 10MB
       max-request-size: 11MB
 
+  # Email delivery goes through Kafka (claims.notifications.transport).
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Don't hold the outbox job for long when Kafka is down; emails stay queued.
+        max.block.ms: 10000
+    consumer:
+      auto-offset-reset: earliest
+
   flyway:
     # db/migration: schema. db/seed: reference data, loaded in every environment (D19).
     locations: classpath:db/migration, classpath:db/seed
@@ -73,10 +85,20 @@ claims:
   storage:
     documents-dir: ${DOCUMENTS_DIR:./data/documents}
 
-  # Sends queued emails (D9). Emails go to the log until a real sender is configured.
+  # Queued emails (D9). Emails go to the log until a real sender is configured.
   notifications:
     enabled: ${NOTIFICATIONS_ENABLED:true}
+    # kafka: the outbox is published to Kafka and a consumer sends the emails (retry topics, dead-letter topic).
+    # direct: the outbox job sends the emails itself (no Kafka needed).
+    transport: ${NOTIFICATIONS_TRANSPORT:kafka}
     poll-interval: 15s
+    kafka:
+      topic: claims.notifications.email
+      group-id: claims-email-sender
+      partitions: 3
+      # 5 tries: retries after 1, 2, 4 and 8 minutes, then the dead-letter topic.
+      attempts: 5
+      retry-delay-ms: ${EMAIL_RETRY_DELAY_MS:60000}
 
   # How often the backlog gauges (open, waiting, oldest claim, email outbox) are recounted.
   metrics:

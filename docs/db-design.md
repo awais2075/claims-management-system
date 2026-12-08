@@ -535,13 +535,21 @@ filled in when each email is sent.
 | `recipient_email` | `text` | Copied at send time, in case the user's email changes later |
 | `event_code` | `text` | `CLAIM_SUBMITTED`, `DOCUMENTS_REQUIRED`, `CLAIM_SETTLED`, `CLAIM_REJECTED` |
 | `subject` | `text` | The subject line actually sent, kept as a record |
-| `status` | `text` | `PENDING`, `SENT`, `FAILED` |
+| `status` | `text` | `PENDING` (in the outbox), `PUBLISHED` (handed to Kafka), `SENT`, `FAILED` (V6) |
 | `attempts` | `smallint` | |
 | `next_attempt_at` | `timestamptz` | Retry with back-off |
 | `sent_at` | `timestamptz` null | |
+| `published_at` | `timestamptz` null | When the email was handed to Kafka (V6) |
 | `last_error` | `text` null | |
 
-Index: (`status`, `next_attempt_at`) where `status = 'PENDING'`, for the sender worker.
+Index: (`status`, `next_attempt_at`) where `status = 'PENDING'`, for the relay.
+
+**Delivery through Kafka.** The table stays the outbox (D9). A relay publishes
+due rows to the topic `claims.notifications.email`, keyed by claim, and marks them
+`PUBLISHED`. A consumer sends the email and marks it `SENT`. Failed sends are
+retried on delayed retry topics (1, 2, 4, 8 minutes), then the message goes to a
+dead-letter topic and the row is marked `FAILED`. While Kafka is down, rows
+stay `PENDING`, so nothing is lost.
 
 ## 5. Example: one claim's life
 

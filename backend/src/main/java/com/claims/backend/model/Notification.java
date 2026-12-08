@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.annotations.UuidGenerator;
@@ -19,6 +20,8 @@ import org.hibernate.annotations.UuidGenerator;
  */
 @Entity
 @Table(name = "notifications")
+// Writes only changed columns: the Kafka relay and the email consumer update the same row concurrently.
+@DynamicUpdate
 public class Notification extends AuditableEntity {
 
     @Id
@@ -54,6 +57,8 @@ public class Notification extends AuditableEntity {
     private Instant nextAttemptAt;
 
     private Instant sentAt;
+
+    private Instant publishedAt;
 
     private String lastError;
 
@@ -139,5 +144,13 @@ public class Notification extends AuditableEntity {
 
     public void setLastError(String lastError) {
         this.lastError = lastError;
+    }
+
+    public Instant getPublishedAt() {
+        return publishedAt;
+    }
+
+    public void setPublishedAt(Instant publishedAt) {
+        this.publishedAt = publishedAt;
     }
 }

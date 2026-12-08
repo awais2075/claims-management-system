@@ -101,7 +101,7 @@ class ClaimControllerTest {
         // The email job may already have sent it.
         var email = jdbc.queryForMap("SELECT event_code, status, recipient_email FROM notifications WHERE claim_id = ?", id);
         assertThat(email).containsEntry("event_code", "CLAIM_SUBMITTED").containsEntry("recipient_email", "claimant.sg@example.com");
-        assertThat(email.get("status")).isIn("PENDING", "SENT");
+        assertThat(email.get("status")).isIn("PENDING", "PUBLISHED", "SENT");
     }
 
     @Test

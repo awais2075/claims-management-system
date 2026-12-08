@@ -1,6 +1,7 @@
 package com.claims.backend.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
@@ -9,8 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.claims.backend.notification.NotificationSender;
+import com.claims.backend.notification.NotificationRelay;
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -32,7 +34,7 @@ class ClaimLifecycleFlowTest extends ApiTestSupport {
     static final String SUPERVISOR = "supervisor.sg@example.com";
 
     @Autowired
-    NotificationSender notificationSender;
+    NotificationRelay notificationRelay;
 
     @Test
     void claimGoesFromSubmissionToSettlement() throws Exception {
@@ -126,9 +128,11 @@ class ClaimLifecycleFlowTest extends ApiTestSupport {
         getAs(CLAIMANT, "/api/claims/{id}/events", id).andExpect(status().isForbidden());
 
         // 9. Three emails were queued and the sender delivers them.
-        notificationSender.sendDue();
-        assertThat(jdbc.queryForList("SELECT event_code || ':' || status FROM notifications WHERE claim_id = ? ORDER BY created_at",
+        // Published to Kafka, then sent by the consumer.
+        notificationRelay.publishDue();
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(jdbc.queryForList(
+                "SELECT event_code || ':' || status FROM notifications WHERE claim_id = ? ORDER BY created_at",
                 String.class, UUID.fromString(id)))
-            .containsExactly("CLAIM_SUBMITTED:SENT", "DOCUMENTS_REQUIRED:SENT", "CLAIM_SETTLED:SENT");
+            .containsExactly("CLAIM_SUBMITTED:SENT", "DOCUMENTS_REQUIRED:SENT", "CLAIM_SETTLED:SENT"));
     }
 }

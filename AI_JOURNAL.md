@@ -54,6 +54,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 46 | 2026-12-08 15:57 | Explain /api/auth/me; commit and push Spring Security sign-in | Accepted | |
 | 47 | 2026-12-08 16:17 | All REST endpoints for the claim flow and the frontend | Accepted | |
 | 49 | 2026-12-08 16:47 | Logging and metrics in the backend | Accepted | |
+| 50 | 2026-12-08 16:53 | Commit and push the backend changes only | Accepted | |
+| 52 | 2026-12-08 17:08 | Kafka broker for email sending | Accepted | |
 
 ## Entries
 
@@ -802,5 +804,65 @@ Shown live with curl (valid 200, no token 401, tampered 401 with the reason). To
   - `/actuator/prometheus` showed the expected values: 8 transitions, one approval refused over the limit, SGD 8,000 approved, time to close, 3 emails sent, 12 claims waiting in SG, and an outbox of 0.
   - With `LOG_FORMAT=ecs`, the JSON lines carry `requestId`, `userId`, `http.*`, `url.path` and `claim.*`.
 - **Fixed during the live check:** the currency had been put into the metric name. It's now only the `currency` tag.
+
+**Outcome:** Accepted. Not committed.
+
+### 50. Push the backend only — 2026-12-08 16:53
+
+**Request:** "no only push the backend changes"
+
+**What was done:** commit `388a8b9` was pushed to `main`. It contains:
+- `backend/`: the REST API (#47), the `state` filter (from #48), and logging and metrics (#49);
+- the `backend/data/` line in `.gitignore`;
+- the backend parts of `README.md` and `AI_JOURNAL.md` (entries #47 and #49).
+
+**Left out:**
+- `frontend/`, including the deleted `.gitkeep`;
+- the README's Frontend section and its Node.js requirement;
+- journal entry #48;
+- the root `pom.xml` (still undecided).
+
+These stay in the working copy, uncommitted.
+
+**Outcome:** Accepted.
+
+### 52. Kafka for email sending — 2026-12-08 17:08
+
+**Request:** "configure kafka broker for email sending"
+
+**What was done:**
+- **Docker Compose:** a `kafka` service, `apache/kafka:4.4.0`, one node in KRaft mode (no ZooKeeper). Host clients use `localhost:9092` and containers use `kafka:29092`. Topic auto-creation is off, and the data is in a volume.
+- **Backend:** `spring-boot-starter-kafka` (spring-kafka 4.2, kafka-clients 4.4). The producer uses `acks=all` and idempotence, and `max.block.ms` is 10 s.
+- **Outbox (D9) kept:**
+  - **Relay:** `NotificationRelay` publishes due `PENDING` rows to `claims.notifications.email`, keyed by claim id, and marks them `PUBLISHED` only after Kafka acknowledges. If Kafka is down, rows stay `PENDING`.
+  - **Consumer:** `EmailConsumer` sends each email and marks it `SENT`, skipping emails already sent (at-least-once delivery).
+  - **Retries:** `@RetryableTopic` retries on 4 delayed topics (1, 2, 4, 8 min), then the dead-letter topic `…-dlt`, where `@DltHandler` marks the email `FAILED`.
+- **Message:** `EmailMessage` is self-contained (recipient, subject, body), so a separate email service could consume the topic later.
+- **Shared code:** `EmailComposer` holds the email wording, shared by both transports.
+- **Without Kafka:** `NotificationSender` still runs with `NOTIFICATIONS_TRANSPORT=direct`.
+- **V6 migration:** the `PUBLISHED` status and a `published_at` column.
+- **`Notification`:** now `@DynamicUpdate`.
+- **Tests:** a Kafka Testcontainer with fast retries (`EMAIL_RETRY_DELAY_MS=200` in Surefire), and the flow test now waits for delivery through Kafka.
+- **Docs:** `README.md` and `docs/db-design.md` §4.8.
+
+**Problems found and fixed while testing:**
+- **Lost update:** the consumer saving the whole row wiped the relay's `published_at`. Fixed with `@DynamicUpdate`, and the relay sets `published_at` even when the email is already `SENT`.
+- **Dead-letter header:** the exception header doesn't reach the dead-letter handler, so the log now uses the stored `last_error`.
+- **Test reader:** the test's dead-letter reader was reaching the Docker Compose broker instead of the test container; it now uses the app's consumer factory.
+
+**Assistant's choices, for review:**
+- **Outbox kept:** the relay is in front of Kafka rather than publishing straight from the transaction. This keeps "no email for a rolled-back change" and "nothing lost while Kafka is down".
+- **Retry timing:** retries in Kafka keep the old timing (5 tries).
+- **Default transport:** `kafka` is now the default, so local runs need the Kafka container.
+- **No Kafka transactions:** delivery is at least once, guarded by the `SENT` check.
+
+**Tested:**
+- `./mvnw verify` passes 45 tests, including the new `KafkaEmailTest` (3):
+  - through Kafka to `SENT`, with `published_at` and a `NOTIFICATION_SENT` trail entry;
+  - a duplicate message doesn't send twice;
+  - a bounced email is tried 5 times, then marked `FAILED` with the error, and the message is on the dead-letter topic;
+  - rows stay `PENDING` until they're published.
+- **Live:** V6 applied. The browser flow (claim `SG-MOT-2026-000016`) sent its 3 emails through Kafka (`SENT`, published, 1 attempt each, consumer lag 0), and the retry and dead-letter topics exist.
+- **Outage check:** with Kafka stopped, claim `SG-MOT-2026-000017` was still accepted and its email stayed `PENDING`. After Kafka restarted, it was sent on its own.
 
 **Outcome:** Accepted. Not committed.

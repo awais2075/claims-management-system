@@ -21,15 +21,18 @@ Claims management system: Spring Boot backend and Angular frontend.
 - Java 21
 - Docker (for PostgreSQL in tests and local runs)
 
-### Database
+### Database and Kafka
 
-PostgreSQL runs in Docker Compose. From the repository root:
+PostgreSQL and Kafka run in Docker Compose. From the repository root:
 
 ```bash
-docker compose up -d postgres   # start (data is kept in a Docker volume)
-docker compose stop postgres    # stop, keeping the data
-docker compose down -v          # remove the container and delete the data
+docker compose up -d --wait     # start both (data is kept in Docker volumes)
+docker compose stop             # stop, keeping the data
+docker compose down -v          # remove the containers and delete the data
 ```
+
+Kafka (one node, KRaft mode) listens on `localhost:9092` for the backend, and on
+`kafka:29092` for other containers. Override the host port with `KAFKA_PORT`.
 
 It listens on `localhost:5432` with database, user and password `claims`.
 Override them with `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` and `DB_PORT`.
@@ -206,4 +209,37 @@ and a try-it-out page: http://localhost:8080/swagger-ui.html (sign in with
 - **Gauges:** the gauges are recounted from the database every 30 s (`METRICS_BACKLOG_REFRESH`), not on each scrape.
 
 Example: `curl -s localhost:8080/actuator/prometheus | grep ^claims_`
+
+### Emails through Kafka
+
+Emails still start in the `notifications` table (the outbox, D9), written in the same transaction as the claim change, so a change that rolls back never sends an email. From there:
+
+1. **Relay:** every 15 s, the relay publishes due emails to the topic `claims.notifications.email` (key: claim id, so a claim's emails stay in order) and marks them `PUBLISHED`. If Kafka is down, they stay `PENDING` and are published once it's back.
+2. **Consumer:** the consumer (group `claims-email-sender`) sends each email and marks it `SENT`. A message delivered twice isn't sent twice.
+3. **Retries:** a failed send is retried on `…-retry-0` to `…-retry-3` after 1, 2, 4 and 8 minutes, without holding up other emails. After the 5th try the message goes to `claims.notifications.email-dlt` and the email is marked `FAILED`, with the last error in `last_error`.
+
+| Setting | Default | What |
+|---------|---------|------|
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka brokers |
+| `NOTIFICATIONS_TRANSPORT` | `kafka` | `direct` sends from the outbox without Kafka (the previous behaviour) |
+| `EMAIL_RETRY_DELAY_MS` | `60000` | First retry delay (doubles each time) |
+| `NOTIFICATIONS_ENABLED` | `true` | `false` turns off sending (emails stay queued) |
+
+**Useful commands:**
+
+```bash
+# Topics, and whether the consumer has caught up (LAG 0)
+docker exec claims-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+docker exec claims-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group claims-email-sender
+# Emails that were given up on
+docker exec claims-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic claims.notifications.email-dlt --from-beginning --timeout-ms 5000
+```
+
+To resend a `FAILED` email after fixing the cause, set it back to `PENDING` in the database:
+
+```sql
+UPDATE notifications SET status = 'PENDING', next_attempt_at = now() WHERE id = '…';
+```
+
+Delivery is at least once. In the rare case where the mail server accepts an email but the database update fails, that email can be sent again.
 
