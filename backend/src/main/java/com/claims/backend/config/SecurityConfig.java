@@ -1,5 +1,6 @@
 package com.claims.backend.config;
 
+import com.claims.backend.security.ClaimsUserDetailsService;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
@@ -9,6 +10,11 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
+import org.springframework.security.authentication.AuthenticationEventPublisher;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -27,7 +33,9 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * The backend signs people in and issues its own JWTs (D26). Every other API call must
+ * The backend signs people in with Spring Security's {@link DaoAuthenticationProvider}
+ * (email and BCrypt password, users loaded by {@link ClaimsUserDetailsService}) and issues
+ * its own JWTs (D26). Every other API call must
  * carry one as {@code Authorization: Bearer <token>}; its signature, issuer and expiry are
  * checked. The token's {@code roles} claim (CLAIMANT, SG_REVIEWER, ...) becomes Spring
  * authorities ROLE_CLAIMANT, ROLE_SG_REVIEWER, ...
@@ -56,6 +64,28 @@ public class SecurityConfig {
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    /**
+     * Password sign-in, used by POST /api/auth/login.
+     *
+     * <p>Account status (inactive, locked) is checked after the password, not before as
+     * Spring does by default, so every failed sign-in takes about the same time and can't
+     * reveal that an account exists. Unknown emails are also hashed against a dummy password,
+     * and all failures are reported as bad credentials.
+     */
+    @Bean
+    AuthenticationManager authenticationManager(ClaimsUserDetailsService userDetailsService,
+                                                PasswordEncoder passwordEncoder,
+                                                AuthenticationEventPublisher eventPublisher) {
+        var provider = new DaoAuthenticationProvider(userDetailsService);
+        provider.setPasswordEncoder(passwordEncoder);
+        provider.setUserDetailsPasswordService(userDetailsService);
+        provider.setPreAuthenticationChecks(user -> { });
+        provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
+        var manager = new ProviderManager(provider);
+        manager.setAuthenticationEventPublisher(eventPublisher);
+        return manager;
     }
 
     @Bean

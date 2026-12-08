@@ -1,5 +1,6 @@
 package com.claims.backend.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,6 +15,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +23,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -41,6 +45,23 @@ class AuthControllerTest {
 
     @Autowired
     JwtProperties jwtProperties;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    PasswordEncoder passwordEncoder;
+
+    /** A claimant with the given status and the sample password; returns their email. */
+    String claimantWithStatus(String status) {
+        var email = status.toLowerCase() + "." + UUID.randomUUID() + "@example.com";
+        jdbc.update("""
+            INSERT INTO users (user_type, email, password_hash, full_name, home_market, status, created_by, updated_by)
+            VALUES ('CLAIMANT', ?, ?, 'Test Person', 'SG', ?, '00000000-0000-0000-0000-000000000001',
+                    '00000000-0000-0000-0000-000000000001')
+            """, email, passwordEncoder.encode(PASSWORD), status);
+        return email;
+    }
 
     String login(String email, String password) throws Exception {
         var body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -107,6 +128,32 @@ class AuthControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("Invalid email or password."));
         }
+    }
+
+    @Test
+    void inactiveAndLockedAccountsGetTheSameAnswer() throws Exception {
+        for (var status : List.of("INACTIVE", "LOCKED")) {
+            var body = "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(claimantWithStatus(status), PASSWORD);
+            mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Invalid email or password."));
+        }
+    }
+
+    @Test
+    void systemUserCannotSignIn() throws Exception {
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"system@claims.local\",\"password\":\"anything\"}"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void signInRecordsLastLogin() throws Exception {
+        var before = java.time.Instant.now().minusSeconds(1);
+        login("supervisor.hk@example.com", PASSWORD);
+        var lastLogin = jdbc.queryForObject(
+            "SELECT last_login_at FROM users WHERE email = 'supervisor.hk@example.com'", java.sql.Timestamp.class);
+        assertThat(lastLogin.toInstant()).isAfter(before);
     }
 
     @Test

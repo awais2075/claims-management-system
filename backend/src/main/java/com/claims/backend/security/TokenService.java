@@ -2,9 +2,7 @@ package com.claims.backend.security;
 
 import com.claims.backend.config.JwtProperties;
 import com.claims.backend.config.SecurityConfig;
-import com.claims.backend.model.User;
 import java.time.Clock;
-import java.util.List;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -27,10 +25,8 @@ public class TokenService {
         this.clock = clock;
     }
 
-    /**
-     * @param roles CLAIMANT for claimants; {MARKET}_{ROLE} such as SG_REVIEWER for staff
-     */
-    public Jwt issue(User user, List<String> roles) {
+    /** A token for someone Spring Security has just signed in. */
+    public Jwt issue(ClaimsUserDetails user) {
         var now = clock.instant();
         var claims = JwtClaimsSet.builder()
             .issuer(properties.issuer())
@@ -39,8 +35,8 @@ public class TokenService {
             .expiresAt(now.plus(properties.accessTokenTtl()))
             .claim("email", user.getEmail())
             .claim("name", user.getFullName())
-            .claim("user_type", user.getUserType().name())
-            .claim(SecurityConfig.ROLES_CLAIM, roles)
+            .claim("user_type", user.getUserType())
+            .claim(SecurityConfig.ROLES_CLAIM, user.getRoles())
             .build();
         var header = JwsHeader.with(MacAlgorithm.HS256).build();
         return encoder.encode(JwtEncoderParameters.from(header, claims));

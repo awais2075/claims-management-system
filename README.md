@@ -78,7 +78,8 @@ _To be written once the Angular app exists._
 
 ### Sign-in
 
-The backend signs people in and issues its own JWT access token (D26). Every other
+The backend signs people in through Spring Security (email and BCrypt password,
+checked by its `AuthenticationManager`) and issues its own JWT access token (D26). Every other
 API call needs it as `Authorization: Bearer <token>`; the backend checks its
 signature, issuer and expiry.
 

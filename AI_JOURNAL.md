@@ -50,6 +50,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 42 | 2026-12-08 15:36 | How to test a token live; PKCE verification failed | Corrected | |
 | 43 | 2026-12-08 15:43 | Remove Keycloak; back to our own roles, permissions and sign-in | Challenged | Keycloak has some configuration issues, and because of time constraints we go back to the previous decision |
 | 44 | 2026-12-08 15:43 | Commit and push sign-in, claims API and Keycloak removal | Accepted | |
+| 45 | 2026-12-08 15:55 | Use Spring Security's authentication for sign-in instead of a hand-written check | Challenged | Sign-in should use Spring Security's standard authentication (AuthenticationManager, UserDetailsService, DaoAuthenticationProvider) rather than custom password-checking code |
+| 46 | 2026-12-08 15:57 | Explain /api/auth/me; commit and push Spring Security sign-in | Accepted | |
 
 ## Entries
 
@@ -664,5 +666,47 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 - our own roles, permissions and JWT sign-in.
 
 The root `pom.xml` was left out again (still undecided).
+
+**Outcome:** Accepted.
+
+### 45. Sign-in through Spring Security — 2026-12-08 15:55
+
+**Request:** "why we aren't using spring security for authentication ?", then "yes, switch it and add it as challenge with reason"
+
+**Challenged:** in #43 the assistant used Spring Security only to check tokens. The sign-in itself (`AuthService.login`) was hand-written: it looked up the user, called `passwordEncoder.matches`, checked the status with its own `if`, and used a home-made dummy hash for unknown emails. The assistant agreed this was its own choice, not a necessity.
+
+**User's reason:** authentication should use Spring Security's standard pieces (`AuthenticationManager`, `UserDetailsService`, `DaoAuthenticationProvider`) instead of custom password-checking code.
+
+**What was done:**
+- **`security/ClaimsUserDetails`:** the user as Spring Security sees them (`UserDetails`). Username is the email. INACTIVE means disabled and LOCKED means locked. It erases the password hash after sign-in.
+- **`security/ClaimsUserDetailsService`:** `UserDetailsService` loads by email (case-insensitive) with roles from `staff_market_roles`. The SYSTEM user and accounts without a password count as not found. It is also a `UserDetailsPasswordService`, so Spring can store an upgraded hash.
+- **`SecurityConfig`:** an `AuthenticationManager` bean, a `ProviderManager` with a `DaoAuthenticationProvider` (BCrypt), publishing Spring's authentication events.
+  - Account status is checked *after* the password (Spring's default is before), so a locked or inactive account takes as long to refuse as a wrong password.
+  - Spring hashes unknown emails against a dummy password itself, which replaces our own `dummyHash`.
+- **`AuthService.login`:** now just calls `authenticationManager.authenticate(...)` and issues the token from the result.
+- **Errors:** every `AuthenticationException` becomes one 401, "Invalid email or password." `InvalidCredentialsException` was removed.
+- **`security/AuthenticationEventsListener`:** Spring's success event sets `last_login_at`. That is now an update that leaves the audit columns alone: a sign-in isn't an account edit, and before it was recorded as `updated_by` SYSTEM. Refusals are logged without the email.
+  - When a bearer token fails, Spring also offers it to the password manager, which logs `ProviderNotFoundException`. That line is skipped, and token refusals are labelled "Token refused".
+- **Docs:** the README and `docs/db-design.md` sign-in notes say it goes through Spring Security.
+
+**Tested:**
+- `./mvnw verify`: 25 tests pass. The 22 earlier tests are unchanged, so callers see the same behaviour, plus 3 new ones: inactive and locked accounts refused with the same message, the SYSTEM user can't sign in, and sign-in sets `last_login_at`.
+- Live: 10 of 10 checks pass. The log shows exactly one line per sign-in, refusal or bad token.
+- Timing, live: wrong password, locked account and unknown email each took about 0.097 s. `claimant.ph` was locked for this check and then set back to ACTIVE.
+
+**Outcome:** Challenged, applied. Not committed.
+
+### 46. /me explained; commit and push — 2026-12-08 15:57
+
+**Request:** "whats the purpose of /me api endpoint how to test it", then "commit and push it"
+
+**Answer given:** `GET /api/auth/me` returns who the token belongs to (200), or 401 if the token is missing, tampered with or expired. Uses:
+- checking whether a token is still valid;
+- the Angular app restoring the signed-in user after a page reload, and sending them to sign-in on 401;
+- showing the current name and roles from the database, while permissions still follow the token's roles until the next sign-in.
+
+Shown live with curl (valid 200, no token 401, tampered 401 with the reason). To test expiry quickly, use `JWT_TTL=1m`. Noted that Swagger UI may not show an Authorize button yet, as the bearer scheme isn't declared.
+
+**What was done:** Committed #45 and #46 (sign-in through Spring Security) and pushed to `origin/main`. The root `pom.xml` was left out again.
 
 **Outcome:** Accepted.

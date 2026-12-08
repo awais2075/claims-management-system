@@ -231,7 +231,9 @@ A check is always "permission + market": a reviewer in SG has the reviewer
 permissions on SG claims only.
 
 **Sign-in and tokens (D26).** `POST /api/auth/login` checks the email and password
-against `password_hash` and returns a JWT access token signed by the backend
+against `password_hash` through Spring Security (`AuthenticationManager` with a
+`DaoAuthenticationProvider` and a `UserDetailsService` over `users`; inactive and
+locked accounts are refused) and returns a JWT access token signed by the backend
 (HS256, 1 hour by default). Its subject is the `users.id`; its `roles` claim is
 `CLAIMANT` for claimants, or one `{MARKET}_{ROLE}` per `staff_market_roles` row for
 staff, e.g. `SG_REVIEWER`. Every other call sends it as `Authorization: Bearer`,

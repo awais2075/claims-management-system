@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -23,9 +24,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem;
     }
 
-    @ExceptionHandler(InvalidCredentialsException.class)
-    ProblemDetail invalidCredentials(InvalidCredentialsException ex) {
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    /**
+     * A failed sign-in. Whatever the cause (unknown email, wrong password, inactive or
+     * locked account), the answer is the same, so sign-in can't be used to probe accounts.
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    ProblemDetail signInFailed(AuthenticationException ex) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid email or password.");
         problem.setTitle("Sign-in failed");
         return problem;
     }
