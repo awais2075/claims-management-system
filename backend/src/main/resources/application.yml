@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: claims-backend
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/claims}
+    username: ${DB_USERNAME:claims}
+    password: ${DB_PASSWORD:claims}
+
+  jpa:
+    # Flyway owns the schema; Hibernate only checks entities match it.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+  flyway:
+    locations: classpath:db/migration
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  level:
+    root: INFO
+    com.claims.backend: DEBUG
+  # Set LOG_FORMAT=ecs (or logstash, gelf) for JSON logs, e.g. in Docker.
+  structured:
+    format:
+      console: ${LOG_FORMAT:}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
