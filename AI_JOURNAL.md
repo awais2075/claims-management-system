@@ -17,6 +17,16 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 9 | 2026-12-08 13:20 | Why not plain spring-boot:run? | Accepted | |
 | 10 | 2026-12-08 13:21 | Add PostgreSQL to docker-compose and run the app | Accepted | |
 | 11 | 2026-12-08 13:26 | Push the changes | Accepted | |
+| 12 | 2026-12-08 13:33 | Plan the database design for the claims portal | Pending | |
+| 13 | 2026-12-08 13:51 | Explain decision D6 in simple words | Answered | |
+| 14 | 2026-12-08 13:52 | How would the D6 status tables be managed? | Pending | |
+| 15 | 2026-12-08 13:58 | Why a separate claim_assignments table instead of assigned_to on claims? | Accepted after challenge | Keeps the history of every staff member who worked on a claim |
+| 16 | 2026-12-08 14:01 | Accept option A (separate assignments table) and record the reason | Accepted | Keeps the history of every staff member who worked on a claim |
+| 17 | 2026-12-08 14:07 | No drafts, approval limits, pre-seeded policies (one item per policy) | Accepted | |
+| 18 | 2026-12-08 14:07 | Six markets: keep currencies only; which besides MYR and SGD? | Accepted | |
+| 19 | 2026-12-08 14:10 | Go with SG, MY, HK, TH, ID, PH; currency only | Accepted | |
+| 20 | 2026-12-08 14:14 | Decide remaining questions: one DB, supervisor reassigns, settled = approved, pre-seeded accounts, plain per-role limits | Accepted | |
+| 21 | 2026-12-08 14:16 | Commit and push the design doc | Accepted | |
 
 ## Entries
 
@@ -120,5 +130,115 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 **Request:** "okay push the changes"
 
 **What was done:** Committed `docker-compose.yml`, `README.md` and `AI_JOURNAL.md` (entries #8 to #11, plus the timestamp fix to #7) as "Add PostgreSQL to Docker Compose for local development" and pushed to `origin/main`. Left the untracked root `pom.xml` out: the assistant didn't create it, and the user hasn't said whether to keep it or which group ID to use (`com.companyab.claims` there vs `com.claims` in the backend). The question about the backend being force-killed is still unanswered, so it wasn't restarted.
+
+**Outcome:** Accepted.
+
+### 12. Database design plan — 2026-12-08 13:33
+
+**Request:** A claims management portal where claimants submit claims and get emails on submission, additional documents required, settled and rejected. Claims staff (reviewer, surveyor, admin etc.) process them. Motor and property claims only, six APAC markets. Plan the database first: one `users` table split by user type, two claim types, claim status and sub-status, and a full trail of each claim (who picked it up, reassignments, who may reassign).
+
+**What was proposed:** `docs/db-design.md` (draft, nothing built). Main points:
+- One `users` table with `user_type` CLAIMANT/STAFF. Staff roles granted per market, and roles mapped to permissions.
+- Shared `claims` table plus `motor_claim_details` and `property_claim_details`.
+- Claimant-facing status and internal sub-status in lookup tables, with a transitions table that also says which permission each move needs and which email it sends.
+- `claim_assignments` (rows never overwritten) and an append-only `claim_events` trail.
+- Document requests, surveys, notes, and a notifications outbox with per-market, per-language templates.
+- UUID v7 keys, `timestamptz`, `numeric` money with a currency, and optimistic locking on claims.
+- Added a SUPERVISOR role for reassignment (assistant's suggestion).
+- Seven open questions, including which markets, data residency, where policies come from, and approval limits.
+
+**Outcome:** Pending the user's review.
+
+### 13. Explain D6 — 2026-12-08 13:51
+
+**Request:** "what id D6 ? explain in simple words"
+
+**Answer given:** D6 keeps the lists of statuses, sub-statuses and allowed moves between them as rows in database tables, rather than fixed in code or as PostgreSQL enum types. Explained with an example: adding a new step or a new allowed move is a row insert, not a schema change. Because the database knows the allowed moves, it can refuse a jump like "Received → Paid". Core codes are still mirrored as Java enums so the code can refer to them safely.
+
+**Outcome:** Answered; no design change.
+
+### 14. Managing the status tables — 2026-12-08 13:52
+
+**Request:** "how this would be managed ?"
+
+**Answer given:** Recommended managing statuses, sub-statuses and transitions through Flyway migration scripts in git (reviewed in pull requests, the same in every environment, with history), not an admin screen for now. At startup the app loads the rules into memory and checks that every Java enum value exists in the tables. Every status change goes through one service method that checks the transitions table. Retired codes are switched off with an `active` flag rather than deleted, because old claims and the trail still refer to them. Clarified that "no code change" applies to rule changes only: a step that needs new behaviour still needs code. An admin screen could come later if the business wants to change rules without a release.
+
+**Outcome:** Pending the user's decision on migrations vs an admin screen.
+
+### 15. Why a separate assignments table — 2026-12-08 13:58
+
+**Request:** "why we have a separete claim assignments table where we can add assigned_to in claims"
+
+**Answer given:** An `assigned_to` column only holds the current person. Each reassignment overwrites it, which loses the "who had it before" trail the user asked for. A claim can also have a reviewer and a surveyor at the same time, which one column can't hold. Acknowledged that `assigned_to` plus the `claim_events` trail would also work, but questions like how long each person held a claim, or each person's workload over time, are hard to answer from events. Offered a middle option: keep the table for history and add current-assignee columns on `claims` for fast queues, at the cost of keeping two places in step.
+
+**Outcome:** Accepted after challenge. The user chose option A, the separate `claim_assignments` table (see entry #16).
+
+### 16. Separate assignments table accepted — 2026-12-08 14:01
+
+**Request:** "okay, so to keep history of the staff worked on a particular claim it good; please add a reason to accept this"
+
+**Decision:** Option A. Keep `claim_assignments` as a separate table; no `assigned_to` column on `claims`.
+
+**User's reason:** to keep the history of the staff who worked on a particular claim. The user asked for this to be recorded, so the Reason column for #15 and #16 was filled in with it.
+
+**What was done:** Recorded the reason in this journal and marked D8 as decided in `docs/db-design.md`, with the user's reason and the rejected alternatives.
+
+**Outcome:** Accepted.
+
+### 17. Drafts, approval limits, policies — 2026-12-08 14:07
+
+**Request:** "draft claim is not required for now, lets keep this out of scope, yes we can have approval limit; for policies we need a pre-seed table; where each user can have multiple policies and lets keep 1 policy tied to 1 property or motor (multiple motors or properties isn't under consideration)"
+
+**What was done in `docs/db-design.md`:**
+- **D14, no drafts:** removed `DRAFT`. Claims are created in `RECEIVED` on submission, `submitted_at` is always set, and the claim number is issued then.
+- **D15, policies:** new `policies` table (policyholder, market, product line, status, cover dates, sum insured, deductible) with one-to-one `policy_motor_vehicles` and `policy_properties`. The vehicle and address moved off the claim detail tables onto the policy. A composite foreign key ensures a claimant can only claim on their own policy, with matching market and type. Policy status and cover dates are checked at submission. Seeded through a separate Flyway folder (`db/seed`), for local and test only.
+- **D16, approval limits:** new `approval_limits` table per role and market (null = no limit); `approved_by` and `approved_at` on claims. Over-limit approvals are refused and wait in `PENDING_APPROVAL`, and the limit applied is recorded in the trail. Updated the example claim to show an over-limit approval.
+- Marked Q3, Q5 and Q7 as decided. Added Q8 (pre-seeded claimant accounts vs sign-up) and Q9 (limits per role or per person).
+
+**Outcome:** Accepted (the table details are the assistant's proposal and still open to review).
+
+### 18. Markets — 2026-12-08 14:07
+
+**Request (sent while #17 was in progress):** "six marktes lets keep currencies only (MYR, SGD what others are) ?"
+
+**Answer given:** Suggested four more, by size of general insurance market and how often they're grouped with SG and MY: Hong Kong (HKD), Thailand (THB), Indonesia (IDR), Philippines (PHP). Vietnam (VND) and Taiwan (TWD) as alternatives. Asked what "keep currencies only" means: dropping per-market time zone and language (English emails only, times shown in the user's browser time zone), or only that the user is choosing markets by currency.
+
+**Outcome:** Accepted; see entry #19.
+
+### 19. Markets decided — 2026-12-08 14:10
+
+**Request:** "go with these six, keep currency only"
+
+**Decision:** Singapore (SGD), Malaysia (MYR), Hong Kong (HKD), Thailand (THB), Indonesia (IDR), Philippines (PHP). Each market differs only by currency.
+
+**What was done in `docs/db-design.md`:**
+- Added D17.
+- `markets` reduced to code, name, currency and active flag, with the six markets listed as seed data. Dropped time zone, default language and claim-number prefix; the market code is the prefix.
+- Removed the user's preferred language.
+- Email templates are now one English template per event, no longer per market and language.
+- D11: times are stored in UTC and shown in each user's browser time zone.
+- Marked Q1 as decided.
+
+**Outcome:** Accepted. (The assistant read "currency only" as no per-market language or time zone, as asked in #18; the user confirmed.)
+
+### 20. Remaining design questions decided — 2026-12-08 14:14
+
+**Request:** "yes, for now keep 1 db; supervisor can reassign the claims; settled meeans approved (paid is a separate case; not here) - yes claimant, staff accoutns are pre-seeded; we can have per-role (but this limit is for staff); the limits are just numbers; nothing related to actual market"
+
+**What was done in `docs/db-design.md`:**
+- **D20, one database** for all markets (Q2).
+- **Reassignment:** supervisors only. Removed `CLAIM_REASSIGN` from admin (Q4). The user named supervisor alone, so the assistant read this as supervisor only.
+- **D18, settled means approved:** `SETTLED` now has one sub-status, `APPROVED`; removed `APPROVED_PAYMENT_PENDING` and `PAID`. The claim closes on approval, and payment is listed as out of scope (Q6).
+- **D19, pre-seeded accounts:** claimants, staff and policies all come from seed data, with no sign-up. The seed now loads in every environment, not just local and test (Q8).
+- **D16, approval limits:** reworked to one plain number per staff role (`approval_limits`: `role_code`, `max_amount`), with no market and no currency. The doc notes that the same number applies whatever the claim's currency (Q5, Q9).
+- Updated the scope and the example claim. All open questions are now marked decided.
+
+**Outcome:** Accepted.
+
+### 21. Push the design doc — 2026-12-08 14:16
+
+**Request:** "commit and push the design doc"
+
+**What was done:** Committed `docs/db-design.md`, this journal (entries #12 to #21) and the removal of `docs/.gitkeep` as "Add database design for the claims management portal", and pushed to `origin/main`. The untracked root `pom.xml` was again left out; it's still undecided.
 
 **Outcome:** Accepted.
