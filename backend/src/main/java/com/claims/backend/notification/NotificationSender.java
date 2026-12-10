@@ -1,5 +1,6 @@
 package com.claims.backend.notification;
 
+import com.claims.backend.model.Notification;
 import com.claims.backend.model.enums.ClaimEventType;
 import com.claims.backend.model.enums.NotificationStatus;
 import com.claims.backend.observability.ClaimMetrics;
@@ -9,7 +10,6 @@ import com.claims.backend.service.ClaimLifecycle;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -22,7 +22,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Sends the queued emails straight from the outbox, without Kafka
  * ({@code claims.notifications.transport=direct}; the default is Kafka, see
  * {@link NotificationRelay}). Each email goes in its own transaction; a failure is retried
- * with back-off (1, 2, 4, 8 minutes) and given up after 5 tries. Runs on one instance.
+ * with back-off (1, 2, 4, 8 minutes) and given up after 5 tries. Safe on several instances:
+ * each email is claimed with {@code FOR UPDATE SKIP LOCKED}, so only one instance sends it.
  */
 @Component
 @ConditionalOnBooleanProperty(name = "claims.notifications.enabled", matchIfMissing = true)
@@ -30,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class NotificationSender {
 
     static final int MAX_ATTEMPTS = 5;
+    static final int BATCH_SIZE = 50;
 
     private static final Logger log = LoggerFactory.getLogger(NotificationSender.class);
 
@@ -58,18 +60,21 @@ public class NotificationSender {
     @Scheduled(initialDelayString = "${claims.notifications.initial-delay:10s}",
                fixedDelayString = "${claims.notifications.poll-interval:15s}")
     public void sendDue() {
-        var due = notifications.findTop50ByStatusAndNextAttemptAtLessThanEqualOrderByNextAttemptAtAsc(
-            NotificationStatus.PENDING, clock.instant());
-        for (var notification : due) {
-            transaction.executeWithoutResult(status -> sendOne(notification.getId()));
+        for (var sent = 0; sent < BATCH_SIZE; sent++) {
+            var claimed = transaction.execute(status -> notifications.lockNextDue(clock.instant())
+                .map(notification -> {
+                    sendOne(notification);
+                    return true;
+                })
+                .orElse(false));
+            if (!Boolean.TRUE.equals(claimed)) {
+                return;
+            }
         }
     }
 
-    void sendOne(UUID notificationId) {
-        var notification = notifications.findById(notificationId).orElseThrow();
-        if (notification.getStatus() != NotificationStatus.PENDING) {
-            return;
-        }
+    /** Sends one claimed (locked, PENDING) email; on failure schedules a retry or gives up. */
+    void sendOne(Notification notification) {
         notification.setAttempts((short) (notification.getAttempts() + 1));
         try {
             var claim = claims.findById(notification.getClaimId()).orElseThrow();

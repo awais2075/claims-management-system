@@ -2,30 +2,33 @@ package com.claims.backend.repository;
 
 import com.claims.backend.model.Notification;
 import com.claims.backend.model.enums.NotificationStatus;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
-import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface NotificationRepository extends JpaRepository<Notification, UUID> {
 
-    /** The next emails due to be sent (index on status, next_attempt_at). */
-    List<Notification> findTop50ByStatusAndNextAttemptAtLessThanEqualOrderByNextAttemptAtAsc(
-        NotificationStatus status, Instant now);
+    /**
+     * Locks the next email due and returns it, skipping rows another instance has already
+     * locked. With several app instances, each one claims different rows, so no email is picked
+     * up twice. The lock is held until the caller's transaction ends.
+     */
+    @Query(value = """
+        SELECT * FROM notifications
+        WHERE status = 'PENDING' AND next_attempt_at <= :now
+        ORDER BY next_attempt_at
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED""", nativeQuery = true)
+    Optional<Notification> lockNextDue(Instant now);
+
+    /** Reads an email and locks it, waiting for any other transaction that holds it. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT n FROM Notification n WHERE n.id = :id")
+    Optional<Notification> findByIdForUpdate(UUID id);
 
     long countByStatus(NotificationStatus status);
-
-    /**
-     * Records that an email was handed to Kafka. The status becomes PUBLISHED only if it's
-     * still PENDING: the consumer may already have sent it, and SENT is never overwritten.
-     */
-    @Modifying
-    @Query("""
-        UPDATE Notification n
-        SET n.publishedAt = COALESCE(n.publishedAt, :at),
-            n.status = CASE WHEN n.status = 'PENDING' THEN 'PUBLISHED' ELSE n.status END
-        WHERE n.id = :id""")
-    int markPublished(UUID id, Instant at);
 }

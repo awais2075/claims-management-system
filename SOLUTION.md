@@ -28,7 +28,7 @@ I followed the brief's advice: backend first, then a working frontend on top of 
 **Size:**
 - about 7,600 lines of Java and 2,500 of TypeScript and HTML;
 - 23 tables;
-- 45 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
+- 47 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
 - the whole flow was also driven end to end in a real browser.
 
 ---
@@ -101,6 +101,14 @@ The email flow is a **transactional outbox**:
 2. **Published:** a relay publishes due rows to Kafka, keyed by claim so one claim's emails stay in order.
 3. **Sent:** a consumer sends each email.
 4. **Retries:** failed sends are retried on delayed retry topics (1, 2, 4, 8 minutes), then go to a dead-letter topic.
+
+**Running several instances.** Every app instance runs the relay, so they must not pick up the same rows:
+- **Claiming rows:** each relay takes one row at a time with `SELECT … FOR UPDATE SKIP LOCKED`. It publishes the row to Kafka and marks it `PUBLISHED` in the same transaction. A row locked by one instance is skipped by the others, so each email is published by one instance only, and adding instances adds throughput. The direct (non-Kafka) sender claims rows the same way.
+- **If Kafka fails:** the transaction rolls back, the lock is released and the row stays `PENDING` for the next run.
+- **Consumer as a second guard:** the consumer locks the row before sending and skips it if it's already `SENT`. A message delivered twice (Kafka is at-least-once, or the relay's commit failed after Kafka acknowledged) therefore doesn't send twice.
+- **What's left:** delivery is at-least-once. If the mail server accepts an email and the app crashes before committing `SENT`, that email is sent again. Closing that gap needs an idempotency key at the email provider (the notification id).
+
+A test runs two relays at once over the same 20 emails and checks that each one is sent exactly once.
 
 This was tested with Kafka stopped: the claim was accepted, its email waited, and it went out when Kafka came back.
 
@@ -250,7 +258,7 @@ I prioritised the workflow and the workload view because nothing else works with
 
 ## 10. Testing
 
-- **Backend (45 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
+- **Backend (47 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
   - **The full flow:** one claim from submission to settlement, with six people. It includes a pick-up conflict, a document request and upload, a survey, an approval refused over the limit, a reassignment and the emails.
   - **Rules and access:** reasons required, fraud hidden from the claimant, market isolation, staff-only notes, admin locks taking effect at once, refresh and password change, CORS.
   - **Kafka email:** delivered once, a duplicate message not sent twice, a bouncing address retried 5 times then sent to the dead-letter topic, rows queued until published.

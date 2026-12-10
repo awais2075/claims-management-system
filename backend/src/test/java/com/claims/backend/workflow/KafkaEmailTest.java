@@ -3,13 +3,20 @@ package com.claims.backend.workflow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.claims.backend.model.Notification;
 import com.claims.backend.notification.EmailMessage;
 import com.claims.backend.notification.EmailSender;
 import com.claims.backend.notification.NotificationRelay;
+import com.claims.backend.repository.NotificationRepository;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,9 +26,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Emails through Kafka: outbox -> topic -> consumer, retries, dead-letter topic, duplicates. */
+/** Emails through Kafka: outbox -> topic -> consumer, retries, dead-letter topic, duplicates, several relays. */
 @Import(KafkaEmailTest.RecordingSenderConfig.class)
 class KafkaEmailTest extends ApiTestSupport {
 
@@ -42,6 +50,12 @@ class KafkaEmailTest extends ApiTestSupport {
 
     @Autowired
     JsonMapper json;
+
+    @Autowired
+    NotificationRepository notifications;
+
+    @Autowired
+    TransactionTemplate transaction;
 
     UUID claimId;
 
@@ -91,11 +105,76 @@ class KafkaEmailTest extends ApiTestSupport {
         await().atMost(Duration.ofSeconds(20)).until(() -> List.of("PUBLISHED", "SENT").contains(status(id)));
     }
 
+    @Test
+    void aRowClaimedByOneInstanceIsSkippedByAnother() throws Exception {
+        queueEmail("claimant.sg@example.com");
+        var locked = new CompletableFuture<UUID>();
+        var release = new CountDownLatch(1);
+        // Instance 1 claims a row and holds the lock.
+        var holder = CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+            locked.complete(notifications.lockNextDue(Instant.now()).map(Notification::getId).orElse(null));
+            try {
+                release.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        try {
+            var first = locked.get(10, TimeUnit.SECONDS);
+            assertThat(first).isNotNull();
+            // Instance 2 neither waits for that row nor gets it.
+            var second = CompletableFuture.supplyAsync(() -> transaction.execute(status ->
+                notifications.lockNextDue(Instant.now()).map(Notification::getId).orElse(null)))
+                .get(5, TimeUnit.SECONDS);
+            assertThat(second).isNotEqualTo(first);
+        } finally {
+            release.countDown();
+            holder.get(20, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void twoRelaysRunningAtOnceSendEachEmailOnce() throws Exception {
+        var subject = "Parallel " + UUID.randomUUID();
+        var ids = new ArrayList<UUID>();
+        for (var i = 0; i < 20; i++) {
+            ids.add(queueEmail("claimant.sg@example.com", subject));
+        }
+        var start = new CountDownLatch(1);
+        var relays = List.of(
+            CompletableFuture.supplyAsync(() -> publishAfter(start)),
+            CompletableFuture.supplyAsync(() -> publishAfter(start)));
+        start.countDown();
+        for (var r : relays) {
+            r.get(60, TimeUnit.SECONDS);
+        }
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> ids.stream().allMatch(id -> status(id).equals("SENT")));
+        assertThat(sender.countWithSubject(subject)).isEqualTo(20);
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM claim_events WHERE claim_id = ? AND event_type = 'NOTIFICATION_SENT'"
+                + " AND details->>'notificationId' = ANY (?::text[])",
+            Integer.class, claimId, ids.stream().map(UUID::toString).toArray(String[]::new))).isEqualTo(20);
+    }
+
+    private int publishAfter(CountDownLatch start) {
+        try {
+            start.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return relay.publishDue();
+    }
+
     private UUID queueEmail(String to) {
+        return queueEmail(to, "Test email");
+    }
+
+    private UUID queueEmail(String to, String subject) {
         return jdbc.queryForObject("""
             INSERT INTO notifications (claim_id, recipient_id, recipient_email, event_code, subject, created_by, updated_by)
-            VALUES (?, ?::uuid, ?, 'CLAIM_SUBMITTED', 'Test email', ?::uuid, ?::uuid) RETURNING id""",
-            UUID.class, claimId, CLAIMANT_SG, to, SYSTEM, SYSTEM);
+            VALUES (?, ?::uuid, ?, 'CLAIM_SUBMITTED', ?, ?::uuid, ?::uuid) RETURNING id""",
+            UUID.class, claimId, CLAIMANT_SG, to, subject, SYSTEM, SYSTEM);
     }
 
     private String status(UUID id) {
@@ -130,6 +209,10 @@ class KafkaEmailTest extends ApiTestSupport {
 
         int count() {
             return sent.size();
+        }
+
+        int countWithSubject(String subject) {
+            return (int) sent.stream().filter(s -> s.endsWith("|" + subject)).count();
         }
     }
 

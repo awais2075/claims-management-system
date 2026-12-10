@@ -79,7 +79,10 @@ public class EmailConsumer {
     }
 
     private void deliver(EmailMessage message) {
-        var notification = notifications.findById(message.notificationId()).orElse(null);
+        // Locked, so two deliveries of the same message (a duplicate, or one waiting on a retry
+        // topic) can't both send: the second waits, then sees SENT. It also waits for the relay
+        // to commit PUBLISHED, so that update isn't lost.
+        var notification = notifications.findByIdForUpdate(message.notificationId()).orElse(null);
         if (notification == null || notification.getStatus() == NotificationStatus.SENT
                 || notification.getStatus() == NotificationStatus.FAILED) {
             log.debug("Email {} already handled; skipped", message.notificationId());

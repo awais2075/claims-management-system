@@ -21,14 +21,18 @@ import tools.jackson.databind.json.JsonMapper;
  * PUBLISHED. The outbox keeps D9's guarantees: no email for a change that rolled back,
  * and none lost while Kafka is down (rows stay PENDING and are published on a later run).
  *
- * <p>The row is marked only after Kafka acknowledges the message, and only if it is still
- * PENDING, so the consumer's SENT is never overwritten. If marking fails after publishing,
- * the email is published again; the consumer skips emails already sent.
+ * <p>Safe to run on several app instances at once. Each email is claimed with
+ * {@code FOR UPDATE SKIP LOCKED}, published, and marked PUBLISHED in one transaction, so every
+ * instance takes different rows. If Kafka fails, the transaction rolls back and the row stays
+ * PENDING. If the commit fails after Kafka acknowledged, the email is published again on a
+ * later run; the consumer locks the row and skips emails already sent.
  */
 @Component
 @ConditionalOnBooleanProperty(name = "claims.notifications.enabled", matchIfMissing = true)
 @ConditionalOnProperty(name = "claims.notifications.transport", havingValue = "kafka", matchIfMissing = true)
 public class NotificationRelay {
+
+    static final int BATCH_SIZE = 50;
 
     private static final Logger log = LoggerFactory.getLogger(NotificationRelay.class);
 
@@ -54,35 +58,54 @@ public class NotificationRelay {
         this.topic = topic;
     }
 
-    /** Publishes due emails, oldest first. Stops at the first Kafka failure and tries again next run. */
+    /** Publishes due emails, oldest first, up to a batch per run. Stops at the first Kafka failure and tries again next run. */
     @Scheduled(initialDelayString = "${claims.notifications.initial-delay:10s}",
                fixedDelayString = "${claims.notifications.poll-interval:15s}")
     public int publishDue() {
-        var due = notifications.findTop50ByStatusAndNextAttemptAtLessThanEqualOrderByNextAttemptAtAsc(
-            NotificationStatus.PENDING, clock.instant());
         var published = 0;
-        for (var row : due) {
-            var message = transaction.execute(status -> {
-                var notification = notifications.findById(row.getId()).orElseThrow();
-                var claim = claims.findById(notification.getClaimId()).orElseThrow();
-                return new EmailMessage(notification.getId(), claim.getId(), notification.getEventCode().name(),
-                    notification.getRecipientEmail(), notification.getSubject(), composer.body(notification, claim));
-            });
+        while (published < BATCH_SIZE) {
             try {
-                kafka.send(topic, message.claimId().toString(), json.writeValueAsString(message)).get(10, TimeUnit.SECONDS);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
+                if (!Boolean.TRUE.equals(transaction.execute(status -> publishNext()))) {
+                    break;
                 }
-                log.warn("Kafka unavailable; {} email(s) stay queued: {}", due.size() - published, e.toString());
-                return published;
+            } catch (KafkaUnavailableException e) {
+                log.warn("Kafka unavailable; due emails stay queued: {}", e.getCause().toString());
+                break;
             }
-            transaction.executeWithoutResult(status -> notifications.markPublished(row.getId(), clock.instant()));
             published++;
         }
         if (published > 0) {
             log.debug("Published {} email(s) to {}", published, topic);
         }
         return published;
+    }
+
+    /** Claims the next due email, publishes it and marks it PUBLISHED. False when none is due. */
+    private boolean publishNext() {
+        var notification = notifications.lockNextDue(clock.instant()).orElse(null);
+        if (notification == null) {
+            return false;
+        }
+        var claim = claims.findById(notification.getClaimId()).orElseThrow();
+        var message = new EmailMessage(notification.getId(), claim.getId(), notification.getEventCode().name(),
+            notification.getRecipientEmail(), notification.getSubject(), composer.body(notification, claim));
+        try {
+            kafka.send(topic, message.claimId().toString(), json.writeValueAsString(message)).get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new KafkaUnavailableException(e);
+        }
+        notification.setStatus(NotificationStatus.PUBLISHED);
+        notification.setPublishedAt(clock.instant());
+        return true;
+    }
+
+    /** Rolls back the claim on a row, so it stays PENDING for the next run. */
+    private static final class KafkaUnavailableException extends RuntimeException {
+        KafkaUnavailableException(Exception cause) {
+            super(cause);
+        }
     }
 }

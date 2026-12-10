@@ -551,6 +551,15 @@ retried on delayed retry topics (1, 2, 4, 8 minutes), then the message goes to a
 dead-letter topic and the row is marked `FAILED`. While Kafka is down, rows
 stay `PENDING`, so nothing is lost.
 
+**Several app instances.** The relay claims one due row at a time with
+`SELECT … FOR UPDATE SKIP LOCKED` (`NotificationRepository.lockNextDue`). It
+publishes the row and marks it `PUBLISHED` in that same transaction, so each
+instance takes different rows, and a Kafka failure rolls back to `PENDING`. The
+consumer reads the row with `SELECT … FOR UPDATE` before sending, so a duplicate
+message waits, then sees `SENT` and skips. The direct sender claims rows the
+same way. Delivery is at-least-once: a crash after the mail server accepted an
+email but before `SENT` is committed sends it again.
+
 ## 5. Example: one claim's life
 
 1. Claimant picks one of their policies, a motor policy in SG, and submits a
