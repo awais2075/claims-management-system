@@ -6,67 +6,80 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 
 | # | Date & time | Request | Outcome | Reason |
 |---|-------------|---------|---------|--------|
-| 1 | 2026-12-08 12:56 | Initial commit | Accepted | |
-| 2 | 2026-12-08 12:59 | Follow the shared folder structure | Accepted | |
-| 3 | 2026-12-08 13:00 | Update .gitignore for Angular frontend and Spring Boot backend | Accepted | |
-| 4 | 2026-12-08 13:01 | Commit and do the first push | Accepted | |
-| 5 | 2026-12-08 13:05 | Propose dependencies for the sample Spring Boot backend | Updated | |
-| 6 | 2026-12-08 13:08 | Create the Spring Boot backend with the agreed dependencies | Accepted | |
-| 7 | 2026-12-08 13:12 | Commit and push the backend with a detailed message | Accepted | |
-| 8 | 2026-12-08 13:19 | Run the project | Challenged | |
-| 9 | 2026-12-08 13:20 | Why not plain spring-boot:run? | Accepted | |
-| 10 | 2026-12-08 13:21 | Add PostgreSQL to docker-compose and run the app | Accepted | |
-| 11 | 2026-12-08 13:26 | Push the changes | Accepted | |
-| 12 | 2026-12-08 13:33 | Plan the database design for the claims portal | Pending | |
-| 13 | 2026-12-08 13:51 | Explain decision D6 in simple words | Answered | |
-| 14 | 2026-12-08 13:52 | How would the D6 status tables be managed? | Pending | |
+| 1 | 2026-12-08 12:56 | Initial commit | Accepted | Routine commit; `.idea/` ignored rather than committed |
+| 2 | 2026-12-08 12:59 | Follow the shared folder structure | Accepted | Layout from the shared instructions |
+| 3 | 2026-12-08 13:00 | Update .gitignore for Angular frontend and Spring Boot backend | Accepted | Ignore rules for the chosen stack (Angular, Spring Boot) |
+| 4 | 2026-12-08 13:01 | Commit and do the first push | Accepted | Routine commit/push |
+| 5 | 2026-12-08 13:05 | Propose dependencies for the sample Spring Boot backend | Updated | The user asked to see the dependency list before generating |
+| 6 | 2026-12-08 13:08 | Create the Spring Boot backend with the agreed dependencies | Accepted | Generated with the user's changes: no Lombok or devtools, security later |
+| 7 | 2026-12-08 13:12 | Commit and push the backend with a detailed message | Accepted | Routine commit/push |
+| 8 | 2026-12-08 13:19 | Run the project | Challenged | The user questioned running with `test-run` instead of plain `spring-boot:run` (#9) |
+| 9 | 2026-12-08 13:20 | Why not plain spring-boot:run? | Accepted | Question answered: `spring-boot:run` needs a database already running |
+| 10 | 2026-12-08 13:21 | Add PostgreSQL to docker-compose and run the app | Accepted | Lets the app run with plain `spring-boot:run` |
+| 11 | 2026-12-08 13:26 | Push the changes | Accepted | Routine commit/push |
+| 12 | 2026-12-08 13:33 | Plan the database design for the claims portal | Accepted with changes | Reviewed over #15–#20 (assignments, drafts, limits, markets, open questions), then committed in #21 |
+| 13 | 2026-12-08 13:51 | Explain decision D6 in simple words | Answered | Question answered |
+| 14 | 2026-12-08 13:52 | How would the D6 status tables be managed? | Accepted (in practice) | Statuses, sub-statuses and their allowed moves stay in lookup tables (D6); no admin screen was built. No explicit decision recorded |
 | 15 | 2026-12-08 13:58 | Why a separate claim_assignments table instead of assigned_to on claims? | Accepted after challenge | Keeps the history of every staff member who worked on a claim |
 | 16 | 2026-12-08 14:01 | Accept option A (separate assignments table) and record the reason | Accepted | Keeps the history of every staff member who worked on a claim |
-| 17 | 2026-12-08 14:07 | No drafts, approval limits, pre-seeded policies (one item per policy) | Accepted | |
-| 18 | 2026-12-08 14:07 | Six markets: keep currencies only; which besides MYR and SGD? | Accepted | |
-| 19 | 2026-12-08 14:10 | Go with SG, MY, HK, TH, ID, PH; currency only | Accepted | |
-| 20 | 2026-12-08 14:14 | Decide remaining questions: one DB, supervisor reassigns, settled = approved, pre-seeded accounts, plain per-role limits | Accepted | |
-| 21 | 2026-12-08 14:16 | Commit and push the design doc | Accepted | |
+| 17 | 2026-12-08 14:07 | No drafts, approval limits, pre-seeded policies (one item per policy) | Accepted | The user's scope decisions: no drafts, approval limits, pre-seeded policies |
+| 18 | 2026-12-08 14:07 | Six markets: keep currencies only; which besides MYR and SGD? | Accepted | Question answered; the user chose in #19 |
+| 19 | 2026-12-08 14:10 | Go with SG, MY, HK, TH, ID, PH; currency only | Accepted | The user's choice of six markets, currency only |
+| 20 | 2026-12-08 14:14 | Decide remaining questions: one DB, supervisor reassigns, settled = approved, pre-seeded accounts, plain per-role limits | Accepted | The user's answers to the design's open questions |
+| 21 | 2026-12-08 14:16 | Commit and push the design doc | Accepted | Routine commit/push |
 | 22 | 2026-12-08 14:21 | Use created_at/updated_at/created_by/updated_by everywhere; SYSTEM for seed data | Challenged | Inconsistent column names (ended_at, occurred_at, assigned_at, sent_at); every table should have the same created_at, updated_at, created_by, updated_by, with seed data set by system |
-| 23 | 2026-12-08 14:27 | Share an ERD | Accepted | |
-| 24 | 2026-12-08 14:28 | Why 27 tables? | Updated | |
-| 25 | 2026-12-08 14:30 | Drop email templates; what can claim types be? | Accepted | |
+| 23 | 2026-12-08 14:27 | Share an ERD | Accepted | Requested; later removed (#27) |
+| 24 | 2026-12-08 14:28 | Why 27 tables? | Updated | Question answered; it led the user to drop email templates (#25) |
+| 25 | 2026-12-08 14:30 | Drop email templates; what can claim types be? | Accepted | The user dropped email templates; claim types explained |
 | 26 | 2026-12-08 14:32 | Claim types and sub-types from configuration (.yaml); remove the tables | Challenged | Claim types and sub-types (loss causes) can be picked up from configuration (.yaml), so no tables are needed |
-| 27 | 2026-12-08 14:34 | Commit the design changes; remove erd.md | Accepted | |
-| 28 | 2026-12-08 14:35 | Push the design refinements | Accepted | |
+| 27 | 2026-12-08 14:34 | Commit the design changes; remove erd.md | Accepted | Routine commit; `erd.md` removed at the user's request |
+| 28 | 2026-12-08 14:35 | Push the design refinements | Accepted | Routine commit/push |
 | 29 | 2026-12-08 14:37 | Create entities in the model package, ids only (no JPA relationships), for sharding | Accepted | Referencing by ids instead of JPA relationships helps with sharding the data |
-| 30 | 2026-12-08 14:40 | Claim document vs document request? | Answered | |
+| 30 | 2026-12-08 14:40 | Claim document vs document request? | Answered | Question answered |
 | 31 | 2026-12-08 14:41 | Can't documents be requested in notes or email instead? | Challenged | Documents can be requested by email (or notes); a separate document request table isn't needed |
 | 32 | 2026-12-08 14:43 | Remove the document request table; record as challenge with reason | Challenged | Documents can be requested by email (or notes); a separate document request table isn't needed |
 | 33 | 2026-12-08 14:45 | Can roles and permissions rely on a third party? | Challenged | Roles and permissions can rely on a third-party identity provider (Keycloak) instead of our own tables |
 | 34 | 2026-12-08 14:48 | Go with Keycloak for now; record as challenge with reason | Challenged | Roles and permissions can rely on a third-party identity provider (Keycloak) instead of our own tables |
-| 35 | 2026-12-08 14:50 | Write the Flyway migration | Accepted | |
-| 36 | 2026-12-08 14:52 | Commit and push entities, migrations and design changes | Accepted | |
-| 37 | 2026-12-08 14:53 | Add Keycloak to docker-compose | Accepted | |
-| 38 | 2026-12-08 14:58 | Commit and push Keycloak setup | Accepted | |
-| 39 | 2026-12-08 14:59 | Add sample claimant and staff accounts to the seed | Accepted | |
-| 40 | 2026-12-08 15:13 | Claim creation REST API; seed Postgres and Keycloak; test | Accepted | |
+| 35 | 2026-12-08 14:50 | Write the Flyway migration | Accepted | Builds the agreed design as the first migration |
+| 36 | 2026-12-08 14:52 | Commit and push entities, migrations and design changes | Accepted | Routine commit/push |
+| 37 | 2026-12-08 14:53 | Add Keycloak to docker-compose | Accepted | Requested; later removed (D26) |
+| 38 | 2026-12-08 14:58 | Commit and push Keycloak setup | Accepted | Routine commit/push |
+| 39 | 2026-12-08 14:59 | Add sample claimant and staff accounts to the seed | Accepted | Pre-seeded accounts, as decided in #20 (D19) |
+| 40 | 2026-12-08 15:13 | Claim creation REST API; seed Postgres and Keycloak; test | Accepted | Requested and tested as asked |
 | 41 | 2026-12-08 15:20 | Use var for locals; layer packages (controller, service, repository, dto.request, dto.response); repositories instead of EntityManager | Challenged | `var` (available since Java 10) removes repeated class names from local declarations; packages by layer make each class easy to find; one data-access style (Spring Data repositories) instead of mixing repositories with EntityManager |
-| 42 | 2026-12-08 15:36 | How to test a token live; PKCE verification failed | Corrected | |
+| 42 | 2026-12-08 15:36 | How to test a token live; PKCE verification failed | Corrected | The user reported "PKCE Verification failed": the AI's verifier was wrong |
 | 43 | 2026-12-08 15:43 | Remove Keycloak; back to our own roles, permissions and sign-in | Challenged | Keycloak has some configuration issues, and because of time constraints we go back to the previous decision |
-| 44 | 2026-12-08 15:43 | Commit and push sign-in, claims API and Keycloak removal | Accepted | |
+| 44 | 2026-12-08 15:43 | Commit and push sign-in, claims API and Keycloak removal | Accepted | Routine commit/push |
 | 45 | 2026-12-08 15:55 | Use Spring Security's authentication for sign-in instead of a hand-written check | Challenged | Sign-in should use Spring Security's standard authentication (AuthenticationManager, UserDetailsService, DaoAuthenticationProvider) rather than custom password-checking code |
-| 46 | 2026-12-08 15:57 | Explain /api/auth/me; commit and push Spring Security sign-in | Accepted | |
-| 47 | 2026-12-08 16:17 | All REST endpoints for the claim flow and the frontend | Accepted | |
-| 48 | 2026-12-08 16:34 | Angular frontend: claimant, staff and supervisor screens | Accepted | |
-| 49 | 2026-12-08 16:47 | Logging and metrics in the backend | Accepted | |
-| 50 | 2026-12-08 16:53 | Commit and push the backend changes only | Accepted | |
-| 51 | 2026-12-08 16:54 | How to see the claims progress report | Answered | |
-| 52 | 2026-12-08 17:08 | Kafka broker for email sending | Accepted | |
-| 53 | 2026-12-08 17:15 | Push the backend changes (Kafka email) | Accepted | |
-| 54 | 2026-12-08 17:17 | Push the frontend and the run instructions | Accepted | |
-| 55 | 2026-12-08 17:20 | Compare the app with the assessment guidelines and brief | Answered | |
+| 46 | 2026-12-08 15:57 | Explain /api/auth/me; commit and push Spring Security sign-in | Accepted | Question answered; routine commit/push |
+| 47 | 2026-12-08 16:17 | All REST endpoints for the claim flow and the frontend | Accepted | Built as asked; no review recorded at the time, reviewed and fixed later in #67 |
+| 48 | 2026-12-08 16:34 | Angular frontend: claimant, staff and supervisor screens | Accepted | Built as asked; no review recorded at the time, reviewed and fixed later in #67, checked by the user in #70 |
+| 49 | 2026-12-08 16:47 | Logging and metrics in the backend | Accepted | Requested |
+| 50 | 2026-12-08 16:53 | Commit and push the backend changes only | Accepted | The user chose to push the backend only |
+| 51 | 2026-12-08 16:54 | How to see the claims progress report | Answered | Question answered |
+| 52 | 2026-12-08 17:08 | Kafka broker for email sending | Accepted | Requested |
+| 53 | 2026-12-08 17:15 | Push the backend changes (Kafka email) | Accepted | Routine commit/push |
+| 54 | 2026-12-08 17:17 | Push the frontend and the run instructions | Accepted | Routine commit/push; run instructions added |
+| 55 | 2026-12-08 17:20 | Compare the app with the assessment guidelines and brief | Answered | Gaps found against the guidelines and brief |
 | 56 | 2026-12-08 17:24 | Draft SOLUTION.md | Accepted | Required by the assessment guidelines; was a placeholder |
-| 57 | 2026-12-08 17:29 | Commit and push SOLUTION.md | Accepted | |
-| 58 | 2026-12-08 17:31 | Is the solution enough? | Answered | |
+| 57 | 2026-12-08 17:29 | Commit and push SOLUTION.md | Accepted | Routine commit/push |
+| 58 | 2026-12-08 17:31 | Is the solution enough? | Answered | Question answered: enough to submit, with the fixes listed |
 | 59 | 2026-12-08 17:33 | Final push, including the root pom.xml | Accepted | Root pom builds the backend from the repository root |
 | 60 | 2026-12-08 17:35 | Create the submission ZIP | Accepted | Guidelines ask for a ZIP of the write-up, journal and supporting docs |
 | 61 | 2026-12-08 17:38 | Commit and push the journal | Accepted | Keep the repository in step with the submission ZIP |
+| 62 | 2026-12-10 23:10 | Outbox safe on several app instances (assessment feedback) | Accepted | Feedback: the docs didn't cover several relay instances; the code had no guard either, so two instances would publish the same emails |
+| 63 | 2026-12-10 23:22 | Claim events on Kafka and a team performance view (assessment feedback) | Accepted | Feedback: Kafka used for email only, design thin on event-driven claim flow; also covers the missing team performance view |
+| 64 | 2026-12-10 23:28 | Approval limits per role and market, in local currency (assessment feedback) | Accepted | Reverses #20: one plain 5,000 meant S$5,000 in SG but Rp5,000 (about US$0.30) in ID |
+| 65 | 2026-12-10 23:46 | Team performance: refused-over-limit column, and a check in a real browser | Accepted | Team performance (feedback item) had only been tested through the API; one measure from the plan was missing |
+| 66 | 2026-12-10 23:57 | Outstanding liability exposure on the claims load page (assessment feedback) | Accepted | The brief asks for it directly; it had only been noted as a gap |
+| 67 | 2026-12-11 00:25 | Review of the REST API (#47) and frontend (#48), and fixes for its 8 findings (assessment feedback) | Accepted | Feedback: #47 and #48 were accepted without recorded review. The user asked for all findings to be fixed without running the hands-on checks |
+| 68 | 2026-12-11 00:40 | User found the backend wouldn't start; cause: the AI edited an already-applied migration | Accepted | Caught by the user while testing: the assistant had edited V7 (#65) believing it had only run in test databases, but it had been applied locally |
+| 69 | 2026-12-11 00:55 | Run the review's hands-on checks H1–H5 | Accepted | The user asked the assistant to run them; all five show the fixes working |
+| 70 | 2026-12-11 01:05 | User tested the new features in the browser | Accepted | The user ran four browser checks: exposure, team performance, per-market approval limit, staff document hidden |
+| 71 | 2026-12-11 01:13 | User ran the API checks and both test suites | Accepted | H1, H2, H4, H5 as expected; 69 backend and 8 frontend tests pass |
+| 72 | 2026-12-11 01:21 | Journal polish: resolve #12 and #14, fill the empty Reason cells (assessment feedback) | Accepted | Feedback: #12 and #14 still Pending and most Reason cells empty, though #55 and #58 said to fix them |
+| 73 | 2026-12-11 01:30 | V10 note in the design doc; commit and push on a new branch | Accepted | Keeps `main` as submitted; the feedback fixes are reviewable as one pull request |
+| 74 | 2026-12-11 01:36 | Split the work into one commit per feedback item | Accepted | The user asked why the commits didn't follow the feedback's tasks; one commit per item lets the assessor match each to the feedback |
 
 ## Entries
 
@@ -189,6 +202,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 
 **Outcome:** Pending the user's review.
 
+**Outcome update (added 2026-12-11):** Accepted with changes. The user reviewed the plan over the next entries: the assignments table (#15, #16), drafts, limits and policies (#17), markets (#18, #19) and the remaining open questions (#20). The design was then committed (#21).
+
 ### 13. Explain D6 — 2026-12-08 13:51
 
 **Request:** "what id D6 ? explain in simple words"
@@ -204,6 +219,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 **Answer given:** Recommended managing statuses, sub-statuses and transitions through Flyway migration scripts in git (reviewed in pull requests, the same in every environment, with history), not an admin screen for now. At startup the app loads the rules into memory and checks that every Java enum value exists in the tables. Every status change goes through one service method that checks the transitions table. Retired codes are switched off with an `active` flag rather than deleted, because old claims and the trail still refer to them. Clarified that "no code change" applies to rule changes only: a step that needs new behaviour still needs code. An admin screen could come later if the business wants to change rules without a release.
 
 **Outcome:** Pending the user's decision on migrations vs an admin screen.
+
+**Outcome update (added 2026-12-11):** Accepted (in practice). No explicit decision was recorded. Statuses, sub-statuses and the allowed moves between them stay in their lookup tables (D6), and no admin screen was built to change them.
 
 ### 15. Why a separate assignments table — 2026-12-08 13:58
 
@@ -1085,5 +1102,223 @@ The source code is in the Git repository, which the brief asks for, so it isn't 
 **Request:** "commit and push the journal"
 
 **What was done:** committed `AI_JOURNAL.md` (entries #60 and #61) and pushed it to `main`. The submission ZIP was made before this entry, so its copy of the journal ends at #60.
+
+**Outcome:** Accepted.
+
+### 62. Outbox on several app instances — 2026-12-10 23:10
+
+**Request:** go through the assessment feedback item by item. This item: "Outbox gaps: the docs don't address multiple relay instances." Then "go ahead with option A".
+
+**What was found:** it wasn't only missing from the docs. `NotificationRelay` and `NotificationSender` read `PENDING` rows with no lock, so two app instances would publish (or, in direct mode, send) the same emails. The consumer's `SENT` check caught most duplicates in Kafka mode, but not a duplicate read while the first copy waited on a retry topic. The only hint was a Javadoc line in `NotificationSender`: "Runs on one instance".
+
+**Options given:** A, claim rows with `FOR UPDATE SKIP LOCKED` (recommended: no new dependency, and adding instances adds throughput); B, ShedLock, so one instance runs the job at a time; C, document a single-instance assumption only. The user chose A.
+
+**What was done:**
+- **`NotificationRepository`:** added `lockNextDue` (`SELECT … FOR UPDATE SKIP LOCKED`, one row) and `findByIdForUpdate`. Removed `findTop50…` and `markPublished`, which nothing else used.
+- **`NotificationRelay`:** each email is claimed, published and marked `PUBLISHED` in one transaction, up to 50 per run. If Kafka fails, the transaction rolls back and the row stays `PENDING`.
+- **`NotificationSender`:** claims rows the same way.
+- **`EmailConsumer`:** locks the row before sending. The assistant found this was needed during the change: without it, the consumer could read the row while the relay held it, then overwrite `PUBLISHED` and `published_at` when saving `SENT`. The lock also stops a duplicate message from sending twice.
+- **Tests (`KafkaEmailTest`):** a locked row is skipped by a second transaction; two relays running at once over 20 emails send each exactly once, with one `NOTIFICATION_SENT` event each. Full suite: 47 tests, all passing. Direct mode has no test of its own.
+- **Docs:** `SOLUTION.md` ("Running several instances") and `docs/db-design.md`. Delivery is stated as at-least-once: a crash after the mail server accepts an email but before `SENT` is committed sends it again; an idempotency key at the email provider is the next step.
+
+**Outcome:** Accepted. Not committed.
+
+### 63. Claim events on Kafka and team performance — 2026-12-10 23:22
+
+**Request:** next feedback item: "Kafka scope: it is used for email only. This is justified, but the design is thinner on event-driven claim flow." Then "go ahead with option B".
+
+**Options given:** A, design write-up only; B, design plus publishing the claim trail to Kafka with one real consumer, a team performance read model (which also answers the "team performance view missing" feedback item) (recommended); C, move email onto the claim events too (reworks working code). The user chose B.
+
+**What was done:**
+- **Change of plan during the work:** the first idea was a `published_at` column on `claim_events`. That table has a trigger refusing every UPDATE (append-only, D7), so a separate `claim_event_outbox` table was used instead, filled by an `AFTER INSERT` trigger on the trail. The migration (V7) also adds all earlier events to it.
+- **`ClaimEventRelay`:** publishes to `claims.events` one claim at a time, under a transaction-scoped advisory lock, so several instances never publish the same claim at once and each claim's events stay in order. Rolls back and retries from the first unpublished event if Kafka fails.
+- **`ClaimEventMessage`:** schema version 1, ids and codes only (no reasons, notes or amounts).
+- **`TeamActivityProjector`:** consumer that turns events into facts (`STARTED`, `HANDED_OFF`, `APPROVED`, `REJECTED`) in `team_activity`, idempotent by (event, person), using the message only.
+- **`GET /api/reports/team-performance?market=&days=`:** per person: taken, approved, rejected, handed off, average hours from first taking a claim to deciding it; plus how many events are still to arrive. Market supervisors only.
+- **Frontend:** a team performance table on the supervisor's claims load page.
+- **Bug found while testing:** the report returned 409 "changed by someone else". The real cause was a type error: PostgreSQL's `extract(epoch …)` returns `numeric`, which the driver won't read as `Double`. Fixed with a `::float8` cast. The 409 came from `ApiExceptionHandler` mapping every `DataIntegrityViolationException` to a concurrent-change message, which hid the real error; that handler wasn't changed.
+- **Tests (`ClaimEventStreamTest`, 3):** two relays at once publish each claim's events exactly once and in trail order, and the report reflects a rejection, an approval and a reassignment; a redelivered event is counted once; only the market's supervisor can see the report, and `days=0` is refused. Full suite: 50 backend tests and 8 frontend tests passing; the frontend builds. Not checked in a running browser.
+- **Docs:** `SOLUTION.md` (architecture diagram, a "Claim events (event-driven flow)" section, section 9, testing, trade-offs, next steps), `docs/db-design.md` (D27, section 4.9), `README.md` (API table).
+
+**Outcome:** Accepted. Not committed.
+
+### 64. Approval limits per market and currency — 2026-12-10 23:28
+
+**Request:** next feedback item: "Approval limits: one unitless number (5,000) applies to SGD, IDR and the other currencies, which makes the limit mean very different things per market." Then "yes A".
+
+**Context:** this reverses a decision the user made in #20 ("the limits are just numbers; nothing related to actual market"). With one plain 5,000, an SG reviewer could approve S$5,000, but an ID reviewer only Rp5,000 (about US$0.30), so in practice nothing.
+
+**Options given:** A, limits per role and market in the market's currency (recommended; each market has one currency, so per market is per currency); B, one limit in a base currency with exchange rates; C, document only. The user chose A, with seed values of about S$5,000 per market: 5,000 SGD, 17,000 MYR, 30,000 HKD, 130,000 THB, 60,000,000 IDR, 220,000 PHP. Supervisors have no limit.
+
+**What was done:**
+- **Migration V8:** `approval_limits` keyed by (role, market), with `currency_code` held to the market's currency by a foreign key to `markets (code, currency_code)`. The 12 seed rows replace the old 2. A role with no row for a market can't approve there.
+- **`ApprovalLimit` and `ApprovalLimitId`:** composite key.
+- **`ClaimWorkflowService.approvalLimit`:** looks the limit up by role and the claim's market. A limit in a different currency from the claim's is never applied, and a warning is logged.
+- **Messages and trail:** the over-limit error now shows the currency ("5500 SGD is above your approval limit of 5000.00 SGD"), and the refusal event records the currency.
+- **Test (`ClaimRulesAndAccessTest`):** SG refusal message with SGD. An ID reviewer is refused at 70,000,000 IDR and approves 8,000,000 IDR; the old plain 5,000 would have refused it.
+- **Problem met:** the first run failed at start-up because Hibernate's schema check expected `varchar` for the new `char` columns. Fixed with `@JdbcTypeCode(SqlTypes.CHAR)`, as the other entities do. Full suite: 51 backend tests passing.
+- **Docs:** `docs/db-design.md` (D16 struck through and replaced by D28, the `approval_limits` table, the approval rules, the worked example, Q5); `SOLUTION.md` (assumption 7, test counts, next steps).
+
+**Outcome:** Accepted. Not committed.
+
+### 65. Team performance: over-limit column and browser check — 2026-12-10 23:46
+
+**Request:** "item 5 ?" (team performance view missing), then "yes, add the refused over limit column too" after the assistant proposed checking the table in a browser.
+
+**What was done:**
+- **Refused-over-limit column:** the consumer records `APPROVAL_REFUSED_OVER_LIMIT` events as `REFUSED_OVER_LIMIT` for the person who tried; the report and the table have a new "Over limit" column. V7 was edited rather than adding a migration, because it had only ever run in throwaway test databases. The event stream test now also covers a refusal.
+- **Browser check:** the user's own backend (8080) and frontend (4200) were already running on the old code and the local Docker database. They were left alone: applying V8 to that database would break approvals in the running backend. An isolated copy ran instead (backend on 8081 with throwaway PostgreSQL and Kafka, frontend on 4201). Sample activity was created through the API, and the SG supervisor's claims load page was checked in headless Chrome.
+- **What the browser check found and fixed:**
+  - "1 recent events still to arrive": made singular or plural;
+  - the highlighted "Over limit" cell broke the row, because `.warn-text` sets `display: block` on the `<td>`; moved it to a `<span>`;
+  - "0.0 h" for quick decisions: short times are now shown in minutes;
+  - number headers left-aligned over right-aligned numbers (`.table th` overrode `.right`): added `.table th.right`;
+  - no gap between the new card and "All open claims": added `.card.spaced`.
+- No console errors. Both servers the assistant started were stopped, and the Playwright files were removed from the repository folder. Frontend builds; 8 frontend tests and 51 backend tests pass.
+- **Docs:** `SOLUTION.md`, `docs/db-design.md`, `README.md`.
+
+**Outcome:** Accepted. Not committed.
+
+### 66. Outstanding liability exposure — 2026-12-10 23:57
+
+**Request:** "ITEM 4" (liability exposure missing), then "go ahead with option A".
+
+**Options given:** A, endpoint, tile, breakdown card and per-claim estimate column (recommended); B, tile only; C, A plus case reserves set by staff. The user chose A.
+
+**What was done:**
+- **`GET /api/reports/exposure?market=`** (`ExposureService`): open claims (`closed_at` null) in the market. Each estimate is `max(0, min(base, sum insured) − excess)`, where base is the latest completed survey's assessed amount, else the claimed amount, labelled ASSESSED or CLAIMED. Claims with neither are NONE and counted as not estimated, not as zero. Totals by sub-status, basis and claim type, in the market's currency; a claim in another currency would be left out with a warning rather than added. Computed live from the claim tables, since amounts aren't on the event stream. Market supervisors only.
+- **Frontend (claims load page):** an "Outstanding exposure" tile (total, open, not estimated); a breakdown card (by stage as bars, by basis, by claim type); an "Estimate" column in the open-claims table, marked assessed or claimed.
+- **Tests:** `ExposureServiceTest` (5 unit tests of the rule: claimed less the excess, assessed over claimed, capped at the cover, never negative, no amount means not estimated); `ExposureTest` (estimates and totals change as a claim is submitted, then assessed, then closed; supervisors only). One slip in the first version: the test used the wrong user id for the SG surveyor and still passed, because that id is a real user too; corrected. Full suite: 58 backend tests and 8 frontend tests passing.
+- **Browser check** (isolated backend on 8081 and frontend on 4201, as in #65; the user's own servers were left alone). Four claims were created through the API: claimed, under review, assessed by a surveyor, and no amount. The page matched the API (SGD 33,700, 1 not estimated). Fixed after looking:
+  - the "By basis" and "By claim type" counts had no headings;
+  - "· 2" in "By stage" didn't say what it counted;
+  - the stage amounts wrapped onto two lines;
+  - the two small tables' columns didn't line up.
+  No console errors. The servers were stopped and the Playwright files removed.
+- **Docs:** `SOLUTION.md` (summary table, section 9 with what's built and what isn't: case reserves, approved claims awaiting payment; testing; next steps), `README.md` (API table).
+
+**Outcome:** Accepted. Not committed.
+
+### 67. Review of the REST API and frontend, and fixes — 2026-12-11 00:25
+
+**Request:** "item 2" (the 35 endpoints in #47 and the frontend in #48 were logged as accepted with no review notes), then "go ahead with option C". After the findings were presented: "not have enought time to check, fix it".
+
+**Options given:** A, the assistant reviews and fixes on its own; B, the user reviews alone; C, the assistant reviews against a checklist, the user decides each finding and runs hands-on checks (recommended). The user chose C.
+
+**What was done:**
+- **Review** (`docs/review-2026-12-11.md`): all 37 endpoints and the frontend were read against a checklist (access per endpoint, input checks, error codes, concurrency, paging, what claimants see, uploads; guards, token handling, raw HTML). Eight findings with evidence, risk and a proposed fix, plus a list of what was checked and found sound, and five hands-on checks (H1–H5) for the user.
+- **The user's decision:** fix all eight. The hands-on checks were **not run** by the user, for lack of time; this entry doesn't claim otherwise. The entries for #47 and #48 are left as they were.
+- **Fixes:**
+  - F1 (high): the app refuses to start with the JWT key published in the repository, unless `JWT_ALLOW_DEV_SECRET=true` (set by the Maven run goals and the tests);
+  - F2: an admin can't change their own roles (could make themselves a supervisor with no approval limit);
+  - F3: staff uploads are no longer listed, by file name, in the claimant's timeline;
+  - F4: `/actuator/prometheus` needs a scrape token (`METRICS_SCRAPE_TOKEN`) or a sign-in;
+  - F5: only unique and exclusion violations are reported as "changed by someone else"; other data errors are 500 and logged as errors. This is the masking that hid a bug in #63;
+  - F6: an upload's first bytes must match its stated type;
+  - F7: a password change withdraws earlier tokens (`users.token_version`, V9), and refresh stops 12 hours after signing in;
+  - F8: a claim's emails stay in order with several instances (a gap introduced in #62).
+- **Tests:** `ReviewFindingsTest` (7, one per finding through the API), `ApiExceptionHandlerTest` (2), `DocumentContentTest` (2). To show the findings were real rather than assumed, the fixes for F2, F3, F4, F6 and F8 were undone and the tests run: all five failed, then passed with the fixes back. The F8 test passed at first even with its fix undone (other tests' emails were picked instead), so it proved nothing; it was corrected to fail without the fix. Full suite: 69 backend tests passing; frontend unchanged.
+- **Corrections to the assistant's own review:**
+  - F2 first said `setStatus` lacked the self-check too. It doesn't; corrected in the review file.
+  - Two test assertions were wrong in the first version: staff read the full trail at `/events`, not `/timeline`; and tests don't start the Prometheus registry, so a request let through gets 404, not 200.
+- **Not done:** sign-in rate limiting and lockout, virus scanning (now in the next steps). The user's running backend on 8080 is on the old code; restarting it with `./mvnw spring-boot:run` applies V7–V9.
+- **Docs:** `SOLUTION.md` (security section, test count, outbox ordering, next steps), `README.md` (tokens, metrics), `docs/db-design.md` (`users.token_version`).
+
+**Outcome:** Accepted. Not committed.
+
+### 68. User found the backend wouldn't start; cause: the AI edited an already-applied migration — 2026-12-11 00:40
+
+**Request:** "can't run the backend". The user found this while starting the backend to test the changes; the assistant's own test runs hadn't caught it, because they use a fresh database each time.
+
+**Cause:** Flyway refused to start: "Migration checksum mismatch for migration version 7". V7 and V8 had been applied to the local database on 2026-12-10 at 23:38. The assistant then edited V7 in place (#65, adding `REFUSED_OVER_LIMIT` to the `team_activity` check), believing V7 had only run in throwaway test databases. That was wrong, and editing an applied migration is the mistake regardless.
+
+**What was done:**
+- V7 restored exactly as applied, recovered from the session's own history; its Flyway checksum matches the database's (963368329).
+- The change moved to a new migration, `V10__team_activity_refused_over_limit.sql`, which replaces the check constraint.
+- Backend started on 8080: V9 and V10 applied, existing data kept. Sign-in, both reports (directly and through the frontend proxy) answer 200; metrics without a token answer 401. `ClaimEventStreamTest` and `ClaimRulesAndAccessTest` pass on a fresh database.
+
+**Outcome:** Accepted. Not committed.
+
+### 69. Hands-on checks run by the assistant — 2026-12-11 00:55
+
+**Request:** "how to test review*.pdf" (there's no PDF; taken to mean `docs/review-2026-12-11.md`), then "run the checks for me".
+
+**What was done:** the assistant ran H1–H5 against the user's local backend and wrote the results into the review file, marked as run by the assistant, not the user.
+- H1: against `spring-boot:run` the forged token is still accepted, by design. A packaged jar (built from a copy, so the running backend wasn't touched) refuses to start without `JWT_SECRET` and starts with it.
+- H2: 422 `CANNOT_CHANGE_SELF`. H3: the claimant's timeline doesn't list the staff document; the staff trail does. H4: 401 without a token, 200 signed in. H5: 422 `FILE_CONTENT_MISMATCH`.
+- Side effect on local data: claim SG-PRP-2026-000004 is picked up by reviewer.sg and has a test document.
+
+**Note:** because the assistant ran these, they don't count as the user's own checks (assessment feedback item 3).
+
+**Outcome:** Accepted. Not committed.
+
+### 70. Browser checks by the user — 2026-12-11 01:05
+
+**Request:** "okay, for testing give me the items to test", then "part A done".
+
+**What was done:** the assistant gave a checklist (A: four browser checks; B: four API checks; C: the test suites). The user ran part A themselves at http://localhost:4200 and reported it done, with nothing different from what was expected:
+1. outstanding exposure on the claims load page (supervisor.sg);
+2. the team performance card;
+3. the approval limit in SGD: reviewer.sg refused above 5,000, and the refusal counted in Over limit;
+4. a document uploaded by reviewer.sg not shown to claimant.sg (review finding F3).
+
+Results recorded in `docs/review-2026-12-11.md`. Parts B and C: see #71.
+
+**Outcome:** Accepted. Not committed.
+
+### 71. API checks and test suites by the user — 2026-12-11 01:13
+
+**Request:** "part B and C done".
+
+**What was done:** the user ran parts B and C of the checklist (#70) themselves and reported them done, with nothing different from what was expected:
+- H2: an admin changing their own roles gets 422 `CANNOT_CHANGE_SELF`;
+- H4: `/actuator/prometheus` without a token gets 401;
+- H5: a text file sent as a PNG gets 422 `FILE_CONTENT_MISMATCH`;
+- H1: the packaged jar refuses to start without `JWT_SECRET`;
+- `./mvnw verify`: 69 backend tests pass; `npx ng test --watch=false`: 8 frontend tests pass.
+
+Results recorded in `docs/review-2026-12-11.md`. With #70, every hands-on check in the review has now been run by the user.
+
+**Outcome:** Accepted. Not committed.
+
+### 72. Journal polish — 2026-12-11 01:21
+
+**Request:** "how would you fix 1", then "yes, go ahead". An earlier attempt at this (2026-12-10) was reverted at the user's request.
+
+**What was done:**
+- **#12** marked "Accepted with changes", and **#14** "Accepted (in practice)". Each has an "Outcome update (added 2026-12-11)" line pointing to the later entries; the original "Pending" lines are kept.
+- **45 empty Reason cells** filled, each from that entry's own text. Where an entry records no reason, a plain label is used ("Routine commit/push", "Question answered") rather than a guessed one.
+- #8's reason states the user's challenge (#9); #24's says it led to dropping email templates (#25).
+
+**Outcome:** Accepted. Not committed.
+
+### 73. Commit and push the feedback work — 2026-12-11 01:30
+
+**Request:** "yes, go ahead" (add the V10 note to `docs/db-design.md`, commit everything on a new branch, push it and open a pull request into `main`).
+
+**What was done:**
+- `docs/db-design.md`: the `team_activity.activity` row now says `REFUSED_OVER_LIMIT` was added by V10.
+- New branch `feedback-fixes`; commit `c044d9e` ("Address the assessment feedback", 52 files), pushed to `origin`. `main` is unchanged.
+- The pull request couldn't be opened from the terminal (the GitHub CLI isn't installed); the user opens it from the compare link. This entry is committed separately, after the push.
+
+**Outcome:** Accepted.
+
+**Later (#74):** these two commits were replaced by one commit per feedback item, so `c044d9e` and `dab7584` are no longer on the branch.
+
+### 74. One commit per feedback item — 2026-12-11 01:36
+
+**Request:** "whyn't multiple commits refer to @/tmp/feedback.txt tasks", then "yes, go ahead; commit in the current branch (no pr required)".
+
+**What was done:** the branch `feedback-fixes` was rebuilt from `main` as six commits, one per feedback item, and force-pushed (it replaces `c044d9e` and `dab7584` from #73):
+1. outbox safe on several instances (feedback: outbox gaps);
+2. claim events on Kafka and the team performance view (Kafka scope; team performance);
+3. approval limits per market in local currency;
+4. outstanding liability exposure;
+5. review of the REST API and frontend, and the eight fixes (scrutiny of #47 and #48);
+6. this journal: #12 and #14 resolved, Reason cells filled, entries #62–#74 (journal polish; challenges).
+
+Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, application.yml, the claims load page) were split by their individual changes, so each commit carries only its own part. Each commit was compiled (backend, and the frontend where it changed), and the final content is identical to the single commit it replaces. One stale figure was fixed on the way: SOLUTION.md's testing section said 58 backend tests instead of 69.
+
+**Why one commit at first:** the assistant chose a single commit because many files were shared between items, without asking the user. That was the wrong call to make alone.
 
 **Outcome:** Accepted.
