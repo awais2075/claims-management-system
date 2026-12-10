@@ -54,6 +54,7 @@ and sign-up (all accounts are pre-seeded).
 | D24 | **No document request table.** A request is the `DOCUMENTS_REQUIRED` email plus a `DOCUMENT_REQUESTED` event in the trail. **Decided 2026-12-08.** | Documents can be requested by email, and the trail already records what was asked and when. Trade-off: no per-item tracking or due dates, and staff move the claim to `DOCUMENTS_RECEIVED` themselves. |
 | D25 | ~~**Keycloak holds sign-in, roles and role-per-market grants.** The role-to-permission mapping is in `application.yml`. Removes `roles`, `permissions`, `role_permissions`, `staff_market_roles` and `users.password_hash`.~~ **Reversed by D26, 2026-12-08.** | Roles and permissions can rely on a third-party identity provider instead of our own tables; we also get sign-in, password reset and sessions without building them. `users` stays, linked by `external_id`, because claims, policies, assignments and audit columns point to it. |
 | D26 | **The backend signs people in and holds roles and permissions itself** (back to D2, D3). Users sign in with email and password (BCrypt hash in `users.password_hash`); the backend issues its own signed JWT access token and checks it on every request. Keycloak is removed; `users.external_id` is dropped. **Decided 2026-12-08.** | Keycloak had configuration issues, and there isn't time to work through them. Our own tables are simple, already designed, and enough for pre-seeded accounts. Trade-off: no password reset, MFA or SSO out of the box; add them later or revisit an identity provider. |
+| D27 | **The claim trail is published to Kafka** (`claims.events`) through its own outbox, `claim_event_outbox`, filled by a trigger on `claim_events`. A consumer builds the team performance read model, `team_activity`. **Decided 2026-12-10.** | Other systems can follow claims without calling the API, and team performance gets its data from the stream rather than from the claim tables. The trail stays append-only: only the outbox row is marked published. Trade-off: a trigger is less visible than code, but no writer can skip it. |
 
 ## 3. Entity overview
 
@@ -559,6 +560,48 @@ consumer reads the row with `SELECT … FOR UPDATE` before sending, so a duplica
 message waits, then sees `SENT` and skips. The direct sender claims rows the
 same way. Delivery is at-least-once: a crash after the mail server accepted an
 email but before `SENT` is committed sends it again.
+
+### 4.9 Claim event stream (D27, V7)
+
+**`claim_event_outbox`**: which trail events still have to go to `claims.events`.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `event_id` | `uuid` PK, FK → `claim_events` | One row per trail event |
+| `claim_id` | `uuid not null` FK → `claims` | The relay works a claim at a time |
+| `published_at` | `timestamptz` | Null until published |
+
+- A trigger on `claim_events` (`AFTER INSERT`) adds the row in the same
+  transaction, so no writer can forget it. The trail itself is never updated
+  (D7); only this row is.
+- The migration added rows for all earlier events, so consumers can build their
+  views from the whole history.
+- Index: (`claim_id`, `created_at`) where `published_at is null`, for the relay.
+
+**Publishing.** The relay picks claims with unpublished events, oldest first.
+For each it takes `pg_try_advisory_xact_lock` on the claim id; if another
+instance holds it, the claim is skipped. It sends the claim's unpublished events
+in trail order, keyed by claim id, then sets `published_at`, all in one
+transaction. If Kafka fails, everything rolls back and the claim is retried from
+its first unpublished event; events sent twice are ignored by consumers (by
+event id).
+
+**`team_activity`**: the team performance read model. Written only by the
+consumer of `claims.events`, from the message alone.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `event_id` | `uuid` | PK with `staff_id`: a redelivered event changes nothing |
+| `staff_id` | `uuid not null` | The person the fact is about |
+| `claim_id` | `uuid not null` | |
+| `market_code` | `char(2) not null` | |
+| `activity` | `text not null` | `STARTED` (picked up, or given it by a reassignment), `HANDED_OFF` (released, or reassigned away), `APPROVED`, `REJECTED`, `REFUSED_OVER_LIMIT` (tried to approve above their limit) (`REFUSED_OVER_LIMIT` added by V10; V7 had the first four) |
+| `occurred_at` | `timestamptz not null` | When the event happened |
+
+- No foreign keys: it stands in for a separate reporting store.
+- Figures (counts, average time from first `STARTED` to a decision) are
+  computed when read, so the order events arrive in doesn't matter.
+- Index: (`market_code`, `occurred_at`).
 
 ## 5. Example: one claim's life
 

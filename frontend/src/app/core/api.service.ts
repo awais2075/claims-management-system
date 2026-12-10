@@ -15,6 +15,7 @@ import {
   Reference,
   StaffMember,
   Survey,
+  TeamPerformance,
   TimelineEntry,
 } from './models';
 
@@ -153,5 +154,9 @@ export class ApiService {
 
   staff(market: string, role: string): Observable<StaffMember[]> {
     return this.http.get<StaffMember[]>('/api/staff', { params: { market, role } });
+  }
+
+  teamPerformance(market: string, days = 30): Observable<TeamPerformance> {
+    return this.http.get<TeamPerformance>('/api/reports/team-performance', { params: { market, days } });
   }
 }

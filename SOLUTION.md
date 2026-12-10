@@ -4,7 +4,7 @@ A claims platform for motor and property claims across six APAC markets. Claiman
 report and track claims; claims staff pick them up, assess them and take them to
 settlement or rejection; supervisors see the load across their market.
 
-- **Backend:** Spring Boot 4.2 (Java 21) and PostgreSQL 18, with Kafka for email delivery.
+- **Backend:** Spring Boot 4.2 (Java 21) and PostgreSQL 18, with Kafka for email delivery and a stream of claim events.
 - **Frontend:** Angular 22, one app for both kinds of user.
 - **How to run:** see the [README quick start](README.md#quick-start).
 - **Supporting documents:**
@@ -21,14 +21,14 @@ I followed the brief's advice: backend first, then a working frontend on top of 
 |------|-------|---------------------|
 | Claimant | Make a claim on one of their policies (motor or property details), see their claims and what each needs, upload documents when asked, follow the progress in plain words, withdraw, get emails | Sign-up and drafts: accounts are pre-seeded and a claim exists only once submitted (D14, D19) |
 | Claims staff | Queue of claims waiting to be picked up, "my claims", pick up and release, request documents, schedule and record surveys, approve within an approval limit, reject with a reason, internal notes, full trail | Payment: "settled" means approved (D18) |
-| Supervisor | Claims load page: open claims per stage, waiting and ageing claims, each reviewer's and surveyor's workload, reassign from the list, approve above others' limits | **Liability exposure** and **team performance** views (see section 9) |
+| Supervisor | Claims load page: open claims per stage, waiting and ageing claims, each reviewer's and surveyor's workload, reassign from the list, approve above others' limits, team performance (built from the claim event stream), outstanding liability exposure | Case reserves set by staff, and approved claims awaiting payment (see section 9) |
 | Admin | API to list users, lock or deactivate them, and change market roles | No admin screens; user creation and password reset |
 | Platform | REST API (35 endpoints, OpenAPI/Swagger), JWT sign-in, roles per market, email outbox through Kafka with retries and a dead-letter topic, structured logs, Prometheus metrics | Live updates in the browser, deployment (CI/CD, containers for the app) |
 
 **Size:**
 - about 7,600 lines of Java and 2,500 of TypeScript and HTML;
-- 23 tables;
-- 47 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
+- 25 tables;
+- 50 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
 - the whole flow was also driven end to end in a real browser.
 
 ---
@@ -60,9 +60,13 @@ flowchart LR
         SVC[Services<br/>workflow rules]
         RELAY[Outbox relay<br/>every 15 s]
         CONS[Email consumer<br/>retries · dead-letter]
+        EVRELAY[Claim event relay<br/>every 5 s]
+        PROJ[Team performance<br/>consumer]
     end
-    DB[(PostgreSQL<br/>claims · trail · outbox)]
+    DB[(PostgreSQL<br/>claims · trail · outboxes<br/>team_activity)]
     K[[Kafka<br/>claims.notifications.email<br/>retry-0..3 · dlt]]
+    KE[[Kafka<br/>claims.events]]
+    OTHER[Finance · fraud · reporting<br/>future consumers]
     MAIL[Email sender<br/>log today, SMTP later]
     PROM[Prometheus]
 
@@ -70,6 +74,10 @@ flowchart LR
     RELAY -- "read PENDING" --> DB
     RELAY -- publish --> K --> CONS --> MAIL
     CONS -- "mark SENT / FAILED" --> DB
+    EVRELAY -- "read unpublished, per claim" --> DB
+    EVRELAY -- publish --> KE --> PROJ
+    PROJ -- "write team_activity" --> DB
+    KE -.-> OTHER
     PROM -. scrape .-> Backend
 ```
 
@@ -85,7 +93,7 @@ The backend is a single Spring Boot service, layered as controller, service and 
 **Where it would split later:**
 - **Notifications** is the natural first service. It already talks only through Kafka, and the message carries everything needed to send the email.
 - **Identity** could move to an identity provider (see section 6).
-- **Reporting** could move to a read model fed by claim events.
+- **Reporting** could move out next: the team performance consumer already builds its read model from `claims.events` alone and never reads the claim tables.
 
 The data is ready for splitting by market: every market-specific row has a `market_code` (D20).
 
@@ -94,6 +102,7 @@ The data is ready for splitting by market: every market-specific row has a `mark
 | Uses | Why |
 |------|-----|
 | **REST** for everything a person does: sign in, make a claim, pick up, approve, upload, and every screen's data | These are requests where the user waits for an answer, including errors such as "above your approval limit" (422) or "someone already picked this up" (409). They need validation and an immediate result. |
+| **Kafka** for claim events | Other parts of the business (finance, fraud, reporting) need to react to claims without the claims service calling them, and without slowing the user's action. Each consumer reads at its own pace and can replay from the start. |
 | **Kafka** for emails | Sending an email is a side effect that must not slow down or fail the user's action. It must survive the mail server or Kafka being down, and it needs retries with back-off and a dead-letter queue. |
 
 The email flow is a **transactional outbox**:
@@ -112,7 +121,26 @@ A test runs two relays at once over the same 20 emails and checks that each one 
 
 This was tested with Kafka stopped: the claim was accepted, its email waited, and it went out when Kafka came back.
 
-**Why not more Kafka?** Publishing claim events for other systems (finance, fraud, a reporting store) is the obvious next use; the trail table already holds them. I left it out because nothing in scope consumes them yet. An event nobody reads is cost without value.
+### Claim events (event-driven flow)
+
+Every claim action already writes the trail (`claim_events`, append-only) in the same transaction as the change. That trail is published to the topic `claims.events`, so other systems can follow claims without calling the API.
+
+**How it flows:**
+1. **Captured:** a database trigger adds a `claim_event_outbox` row for every trail row, in the same transaction. No writer can forget it, and a change that rolls back publishes nothing. The trail itself stays append-only; only the outbox row is updated when published.
+2. **Published:** a relay (every 5 s) works one claim at a time. It takes a transaction-scoped advisory lock on the claim, sends the claim's unpublished events in order, keyed by claim id, and marks them published in the same transaction. With several app instances, each claim is published by one instance at a time, so a claim's events always reach the topic in the order they happened.
+3. **Consumed:** each consumer group reads at its own pace. The one built here is the **team performance** view (section 9).
+
+**The message (`ClaimEventMessage`, schema version 1):** event id, claim id and number, market, claim type, event type, from and to sub-status, the to-status, from and to assignee, actor, and time. It carries ids and codes only: reasons, notes and amounts stay in the claims database, so the topic holds no personal data beyond ids. Fields are only added; a breaking change means a new version, and consumers skip versions they don't know.
+
+**Guarantees:**
+- **At least once.** If Kafka fails mid-claim, the transaction rolls back and the claim is retried from its first unpublished event, so some events are sent again. Consumers dedupe by event id. The team performance consumer inserts with `ON CONFLICT DO NOTHING` on (event, person).
+- **Ordered per claim**, not across claims. The consumer here doesn't rely on order anyway: it stores facts and computes figures when read.
+- **History included.** Events recorded before the stream existed were added to the outbox by the migration, so a new consumer can build its view from the start.
+
+**What stays REST:** every user action. The user needs an immediate answer (409 if someone else picked the claim up, 422 above an approval limit), so the claim flow itself stays synchronous. Events describe what happened; they don't drive the workflow.
+
+**What's next:** email could become one more consumer of `claims.events` instead of having its own outbox. I kept the email outbox because it works, is tested, and carries the composed email.
+
 
 ---
 
@@ -258,7 +286,7 @@ I prioritised the workflow and the workload view because nothing else works with
 
 ## 10. Testing
 
-- **Backend (47 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
+- **Backend (50 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
   - **The full flow:** one claim from submission to settlement, with six people. It includes a pick-up conflict, a document request and upload, a survey, an approval refused over the limit, a reassignment and the emails.
   - **Rules and access:** reasons required, fraud hidden from the claimant, market isolation, staff-only notes, admin locks taking effect at once, refresh and password change, CORS.
   - **Kafka email:** delivered once, a duplicate message not sent twice, a bouncing address retried 5 times then sent to the dead-letter topic, rows queued until published.
@@ -279,6 +307,7 @@ I prioritised the workflow and the workload view because nothing else works with
 | Document requests | Trail event plus email | Own table | Less to build; trade-off: no per-document checklist |
 | Concurrency | Row lock per action | Optimistic version only | Clear errors, and contention on one claim is low |
 | Emails | Outbox → Kafka → consumer | Send in the request, or Kafka directly from the transaction | No lost or phantom emails; survives Kafka being down |
+| Claim events | Trail → outbox (trigger) → `claims.events`, ordered per claim | Change data capture (Debezium), or publish from service code | No extra infrastructure, and no code path can skip it; trade-off: a trigger is less visible than code |
 | Delivery guarantee | At least once, skipping emails already sent | Exactly once (Kafka transactions) | Simpler; a rare duplicate email is acceptable |
 | Document storage | Local disk with checksum | Object storage | Enough for local runs; the storage class is the one thing to replace |
 | Frontend types | Written by hand | Generated from OpenAPI | Time; generation is the first next step |

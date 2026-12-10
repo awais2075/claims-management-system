@@ -85,6 +85,43 @@
     </section>
   </div>
 
+  <section class="card flush spaced">
+    <div class="section-head">
+      <h2>Team performance <span class="muted">last {{ team()?.days ?? 30 }} days</span></h2>
+      @if (team()?.eventsBehind) { <small class="muted">{{ team()!.eventsBehind }} recent {{ team()!.eventsBehind === 1 ? 'event' : 'events' }} still to arrive</small> }
+    </div>
+    @if (teamError()) {
+      <p class="error pad" role="alert">{{ teamError() }}</p>
+    } @else if (team(); as t) {
+      @if (t.members.length === 0) {
+        <p class="muted pad">No claim activity in {{ t.market }} yet.</p>
+      } @else {
+        <table class="table">
+          <thead>
+            <tr><th>Person</th><th class="right">Taken</th><th class="right">Approved</th><th class="right">Rejected</th>
+              <th class="right">Handed off</th>
+              <th class="right" title="Approvals tried above their approval limit">Over limit</th><th class="right" title="From first taking a claim to approving or rejecting it">Avg time to decide</th></tr>
+          </thead>
+          <tbody>
+            @for (m of t.members; track m.staffId) {
+              <tr>
+                <td>{{ m.fullName ?? 'Unknown' }}</td>
+                <td class="right">{{ m.claimsTaken }}</td>
+                <td class="right">{{ m.approved }}</td>
+                <td class="right">{{ m.rejected }}</td>
+                <td class="right">{{ m.handedOff }}</td>
+                <td class="right"><span [class.warn-text]="m.refusedOverLimit > 0">{{ m.refusedOverLimit }}</span></td>
+                <td class="right">{{ duration(m.avgHoursToDecide) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    } @else {
+      <p class="muted pad">Loading…</p>
+    }
+  </section>
+
   <section class="card flush">
     <div class="section-head">
       <h2>{{ focusLabel() }} <span class="count">{{ visible().length }}</span></h2>

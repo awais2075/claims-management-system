@@ -100,6 +100,15 @@ claims:
       attempts: 5
       retry-delay-ms: ${EMAIL_RETRY_DELAY_MS:60000}
 
+  # The claim trail published to Kafka for other systems (D27). One consumer here builds
+  # the team performance view; finance, fraud or reporting could subscribe the same way.
+  events:
+    enabled: ${CLAIM_EVENTS_ENABLED:true}
+    topic: claims.events
+    partitions: 3
+    poll-interval: 5s
+    team-performance-group-id: claims-team-performance
+
   # How often the backlog gauges (open, waiting, oldest claim, email outbox) are recounted.
   metrics:
     backlog-refresh: ${METRICS_BACKLOG_REFRESH:30s}

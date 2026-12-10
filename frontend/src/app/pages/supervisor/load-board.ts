@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { EMPTY, expand, forkJoin, map, reduce } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { ClaimListItem, Reference, StaffMember } from '../../core/models';
+import { ClaimListItem, Reference, StaffMember, TeamPerformance } from '../../core/models';
 import { StatusBadge } from '../../shared/status-badge';
 import { daysSince, errorMessage, label, money } from '../../shared/format';
 
@@ -50,6 +50,9 @@ export class LoadBoardPage {
   protected readonly error = signal('');
   protected readonly notice = signal('');
   protected readonly loadedAt = signal<Date | null>(null);
+  /** Built from the claims.events stream; loaded on its own so a failure doesn't hide the board. */
+  protected readonly team = signal<TeamPerformance | null>(null);
+  protected readonly teamError = signal('');
 
   /** The row being reassigned, and the form for it. */
   protected readonly editing = signal<string>('');
@@ -156,6 +159,11 @@ export class LoadBoardPage {
   protected load(): void {
     const market = this.market();
     this.error.set('');
+    this.teamError.set('');
+    this.api.teamPerformance(market).subscribe({
+      next: (t) => this.team.set(t),
+      error: (e) => this.teamError.set(errorMessage(e)),
+    });
     // Every open claim in the market, oldest first, a page at a time.
     const claims$ = this.api.claims({ market, state: 'OPEN', sort: 'oldest', page: 0, size: PAGE_SIZE }).pipe(
       expand((p) =>
@@ -184,6 +192,15 @@ export class LoadBoardPage {
         },
         error: (e) => this.error.set(errorMessage(e)),
       });
+  }
+
+
+  /** Under an hour in minutes (the API rounds to 0.1 h, i.e. 6 min), then hours, then days. */
+  protected duration(hours: number | null): string {
+    if (hours === null) return '—';
+    if (hours < 0.1) return 'under 6 min';
+    if (hours < 1) return `${Math.round(hours * 60)} min`;
+    return hours < 24 ? `${hours.toFixed(1)} h` : `${(hours / 24).toFixed(1)} d`;
   }
 
   protected setFocus(focus: Focus): void {

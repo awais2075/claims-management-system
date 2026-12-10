@@ -209,6 +209,7 @@ and a try-it-out page: http://localhost:8080/swagger-ui.html (sign in with
 | Surveys | `GET`/`POST /api/claims/{id}/surveys`, `POST .../surveys/{surveyId}/completion` | Staff |
 | Notes | `GET`/`POST /api/claims/{id}/notes` | Staff |
 | Staff list | `GET /api/staff?market=SG&role=REVIEWER` (with workload, for reassigning) | Supervisors, admins |
+| Reports | `GET /api/reports/team-performance?market=SG&days=30` (per person: taken, approved, rejected, handed off, refused over limit, average time to decide; built from `claims.events`) |
 | Admin | `GET /api/admin/users`, `GET /api/admin/users/{id}`, `PUT .../status`, `PUT .../roles` | Admins, in the markets they manage |
 
 **How the rules are applied:**

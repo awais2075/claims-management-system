@@ -232,6 +232,29 @@ export interface StaffMember {
   activeClaims: number;
 }
 
+
+/** One person's work in a market, from the claims.events read model. */
+export interface TeamMember {
+  staffId: string;
+  fullName: string | null;
+  claimsTaken: number;
+  approved: number;
+  rejected: number;
+  handedOff: number;
+  /** Approvals tried above their limit, so a supervisor had to approve. */
+  refusedOverLimit: number;
+  /** From first taking a claim to deciding it; null if they decided none. */
+  avgHoursToDecide: number | null;
+}
+
+export interface TeamPerformance {
+  market: string;
+  days: number;
+  /** Claim events not yet published, so the figures may lag by this many. */
+  eventsBehind: number;
+  members: TeamMember[];
+}
+
 /** RFC 9457 problem response from the backend. */
 export interface Problem {
   title?: string;
