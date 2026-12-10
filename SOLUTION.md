@@ -28,7 +28,7 @@ I followed the brief's advice: backend first, then a working frontend on top of 
 **Size:**
 - about 7,600 lines of Java and 2,500 of TypeScript and HTML;
 - 25 tables;
-- 50 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
+- 51 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
 - the whole flow was also driven end to end in a real browser.
 
 ---
@@ -43,7 +43,7 @@ The brief is deliberately open, so I wrote down how I read it and went ahead.
 4. **Settled means approved.** Paying the claimant is another system's job (D18).
 5. **Two claim types,** motor and property, with a fixed list of causes per type, kept in configuration (D23).
 6. **Staff roles** are reviewer, surveyor, supervisor and admin, granted per market. A person can be a reviewer in SG and MY and nothing in TH (D2).
-7. **Approval limits are per role** (reviewer 5,000, supervisor unlimited), as one plain number in every market (D16). A real system would set them per currency.
+7. **Approval limits are per role and market, in the market's currency** (D28): a reviewer can approve up to 5,000 SGD in Singapore or 60,000,000 IDR in Indonesia, about the same value; supervisors have no limit. The figures are placeholders for the business to set. The first version used one plain number for every market (D16), which meant S$5,000 in Singapore but Rp5,000 in Indonesia; the assessment feedback pointed this out and it was changed.
 8. **Claimants see less than staff.** They see a simple status (Submitted, In progress, Action required, Settled, Rejected, Withdrawn). Staff see the internal step (Under review, Survey scheduled, Pending approval…) (D5).
 
 ---
@@ -286,7 +286,7 @@ I prioritised the workflow and the workload view because nothing else works with
 
 ## 10. Testing
 
-- **Backend (50 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
+- **Backend (51 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
   - **The full flow:** one claim from submission to settlement, with six people. It includes a pick-up conflict, a document request and upload, a survey, an approval refused over the limit, a reassignment and the emails.
   - **Rules and access:** reasons required, fraud hidden from the claimant, market isolation, staff-only notes, admin locks taking effect at once, refresh and password change, CORS.
   - **Kafka email:** delivered once, a duplicate message not sent twice, a bouncing address retried 5 times then sent to the dead-letter topic, rows queued until published.

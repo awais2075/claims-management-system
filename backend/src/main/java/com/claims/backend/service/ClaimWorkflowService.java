@@ -12,6 +12,7 @@ import com.claims.backend.dto.response.ClaimDetailResponse;
 import com.claims.backend.error.BusinessRuleException;
 import com.claims.backend.error.ConflictException;
 import com.claims.backend.model.ApprovalLimit;
+import com.claims.backend.model.ApprovalLimitId;
 import com.claims.backend.model.Claim;
 import com.claims.backend.model.ClaimAssignment;
 import com.claims.backend.model.RolePermissionId;
@@ -263,14 +264,16 @@ public class ClaimWorkflowService {
             throw new BusinessRuleException("ABOVE_SUM_INSURED",
                 "%s %s is more than the policy's sum insured, %s.".formatted(amount, claim.getCurrencyCode(), policy.getSumInsured()));
         }
-        var limit = approvalLimit(actor, claim.getMarketCode());
+        var limit = approvalLimit(actor, claim);
         if (limit.isPresent() && amount.compareTo(limit.get()) > 0) {
             lifecycle.record(claim.getId(), ClaimEventType.APPROVAL_REFUSED_OVER_LIMIT, e -> {
                 e.setReason("Amount above the approver's limit");
-                e.setDetails(lifecycle.toJson(Map.of("approvedAmount", amount, "limit", limit.get())));
+                e.setDetails(lifecycle.toJson(Map.of("approvedAmount", amount, "limit", limit.get(),
+                    "currencyCode", claim.getCurrencyCode())));
             });
             return new ApprovalOutcome(views.detail(claim, actor), new BusinessRuleException("OVER_APPROVAL_LIMIT",
-                "%s is above your approval limit of %s. A supervisor can approve it.".formatted(amount, limit.get())));
+                "%s %s is above your approval limit of %s %s. A supervisor can approve it.".formatted(
+                    amount, claim.getCurrencyCode(), limit.get(), claim.getCurrencyCode())));
         }
 
         claim.setApprovedAmount(amount);
@@ -303,16 +306,26 @@ public class ClaimWorkflowService {
     }
 
     /**
-     * The highest limit among the person's approving roles in the market; empty means no
-     * limit. A role with CLAIM_APPROVE but no limit row may approve nothing.
+     * The highest limit among the person's approving roles in the claim's market, in the
+     * market's currency (D28); empty means no limit. A role with CLAIM_APPROVE but no limit
+     * row for the market, or a limit in another currency than the claim's, approves nothing.
      */
-    Optional<BigDecimal> approvalLimit(Actor actor, String market) {
+    Optional<BigDecimal> approvalLimit(Actor actor, Claim claim) {
+        var market = claim.getMarketCode();
         BigDecimal highest = BigDecimal.ZERO;
         for (var role : actor.rolesIn(market)) {
             if (!rolePermissions.existsById(new RolePermissionId(role, Permissions.CLAIM_APPROVE))) {
                 continue;
             }
-            var limit = approvalLimits.findById(role);
+            var limit = approvalLimits.findById(new ApprovalLimitId(role, market))
+                .filter(l -> {
+                    var sameCurrency = l.getCurrencyCode().equals(claim.getCurrencyCode());
+                    if (!sameCurrency) {
+                        log.warn("Approval limit for {} in {} is in {}, but claim {} is in {}; not applied",
+                            role, market, l.getCurrencyCode(), claim.getClaimNumber(), claim.getCurrencyCode());
+                    }
+                    return sameCurrency;
+                });
             if (limit.isPresent() && limit.get().getMaxAmount() == null) {
                 return Optional.empty();
             }

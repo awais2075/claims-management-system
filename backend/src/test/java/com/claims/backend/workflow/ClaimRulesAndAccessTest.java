@@ -29,6 +29,40 @@ class ClaimRulesAndAccessTest extends ApiTestSupport {
     }
 
     @Test
+    void approvalLimitsAreInTheMarketsCurrency() throws Exception {
+        // SG: the reviewer's limit is 5,000 SGD.
+        var sg = pickedUpClaim();
+        postAs("reviewer.sg@example.com", "{\"toSubStatus\":\"PENDING_APPROVAL\"}", "/api/claims/{id}/transitions", sg)
+            .andExpect(status().isOk());
+        postAs("reviewer.sg@example.com", "{\"approvedAmount\":5500}", "/api/claims/{id}/approval", sg)
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(jsonPath("$.code").value("OVER_APPROVAL_LIMIT"))
+            .andExpect(jsonPath("$.detail").value("5500 SGD is above your approval limit of 5000.00 SGD. A supervisor can approve it."));
+
+        // ID: the same plain 5,000 used to mean Rp5,000; now it's Rp60,000,000.
+        var id = submitIdMotorClaim();
+        postAs("reviewer.id@example.com", null, "/api/claims/{id}/pick-up", id).andExpect(status().isOk());
+        postAs("reviewer.id@example.com", "{\"toSubStatus\":\"PENDING_APPROVAL\"}", "/api/claims/{id}/transitions", id)
+            .andExpect(status().isOk());
+        postAs("reviewer.id@example.com", "{\"approvedAmount\":70000000}", "/api/claims/{id}/approval", id)
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(jsonPath("$.detail").value("70000000 IDR is above your approval limit of 60000000.00 IDR. A supervisor can approve it."));
+        postAs("reviewer.id@example.com", "{\"approvedAmount\":8000000}", "/api/claims/{id}/approval", id)
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SETTLED"));
+    }
+
+    /** A new ID motor claim by claimant.id (policy POL-ID-M-0010, in IDR); returns its id. */
+    String submitIdMotorClaim() throws Exception {
+        var json = """
+            {"policyId":"30000000-0000-0000-0000-000000000010","lossCause":"COLLISION","incidentAt":"%s",
+             "incidentLocation":"Jalan Sudirman","description":"Rear-ended in traffic.","claimedAmount":9000000,
+             "motor":{"driverName":"Budi Santoso","driverIsPolicyholder":true,"thirdPartyInvolved":true}}
+            """.formatted(java.time.OffsetDateTime.now(java.time.ZoneOffset.ofHours(7)).minusDays(1).withNano(0));
+        return JsonPath.read(body(postAs("claimant.id@example.com", json, "/api/claims")
+            .andExpect(status().isCreated())), "$.id");
+    }
+
+    @Test
     void rejectionNeedsAReasonAndTheClaimantSeesIt() throws Exception {
         var id = pickedUpClaim();
         postAs("reviewer.sg@example.com", "{\"toSubStatus\":\"NOT_COVERED\"}", "/api/claims/{id}/transitions", id)

@@ -43,7 +43,7 @@ and sign-up (all accounts are pre-seeded).
 | D13 | `claims.version` for optimistic locking | Two staff picking up the same claim at the same moment: one succeeds, the other gets a conflict. |
 | D14 | **No draft claims.** A claim is created already submitted, in sub-status `RECEIVED`. **Decided 2026-12-08.** | Out of scope for now. Every claim in the database is a real submission, so there's no draft clean-up and no half-filled rows. |
 | D15 | **Pre-seeded `policies` table.** A user can hold many policies; each policy covers exactly one insured item, held in `policy_motor_vehicles` or `policy_properties`. **Decided 2026-12-08.** | The vehicle or property belongs to the policy, so it's stored once there, not retyped on every claim. A claim must point to a policy the claimant holds, in the same market and of the same type, and the database enforces this. |
-| D16 | **Approval limits per staff role** (`approval_limits`): one plain number per role, the same in every market and not tied to a currency. **Decided 2026-12-08.** | A claim can only be approved by someone whose role limit covers the approved amount. Larger claims wait in `PENDING_APPROVAL` for someone with a higher limit. |
+| D16 | ~~**Approval limits per staff role** (`approval_limits`): one plain number per role, the same in every market and not tied to a currency.~~ **Decided 2026-12-08; replaced by D28 on 2026-12-10.** | A claim can only be approved by someone whose role limit covers the approved amount. Larger claims wait in `PENDING_APPROVAL` for someone with a higher limit. |
 | D17 | **Six markets, each defined only by its currency:** SG (SGD), MY (MYR), HK (HKD), TH (THB), ID (IDR), PH (PHP). No per-market language or time zone. **Decided 2026-12-08.** | Keeps reference data minimal. Emails are in English; times follow each user's own time zone. |
 | D18 | **Settled means approved.** `SETTLED` has one sub-status, `APPROVED`; payment is out of scope. **Decided 2026-12-08.** | The "settled" email goes out on approval, and the claim closes then. |
 | D19 | **All accounts are pre-seeded**, claimants and staff, with policies. No sign-up. Seed data loads in every environment. **Decided 2026-12-08.** | The seed is the only way users and policies get into the system, so it can't be limited to local and test. |
@@ -55,6 +55,7 @@ and sign-up (all accounts are pre-seeded).
 | D25 | ~~**Keycloak holds sign-in, roles and role-per-market grants.** The role-to-permission mapping is in `application.yml`. Removes `roles`, `permissions`, `role_permissions`, `staff_market_roles` and `users.password_hash`.~~ **Reversed by D26, 2026-12-08.** | Roles and permissions can rely on a third-party identity provider instead of our own tables; we also get sign-in, password reset and sessions without building them. `users` stays, linked by `external_id`, because claims, policies, assignments and audit columns point to it. |
 | D26 | **The backend signs people in and holds roles and permissions itself** (back to D2, D3). Users sign in with email and password (BCrypt hash in `users.password_hash`); the backend issues its own signed JWT access token and checks it on every request. Keycloak is removed; `users.external_id` is dropped. **Decided 2026-12-08.** | Keycloak had configuration issues, and there isn't time to work through them. Our own tables are simple, already designed, and enough for pre-seeded accounts. Trade-off: no password reset, MFA or SSO out of the box; add them later or revisit an identity provider. |
 | D27 | **The claim trail is published to Kafka** (`claims.events`) through its own outbox, `claim_event_outbox`, filled by a trigger on `claim_events`. A consumer builds the team performance read model, `team_activity`. **Decided 2026-12-10.** | Other systems can follow claims without calling the API, and team performance gets its data from the stream rather than from the claim tables. The trail stays append-only: only the outbox row is marked published. Trade-off: a trigger is less visible than code, but no writer can skip it. |
+| D28 | **Approval limits per role and market, in the market's currency** (`approval_limits` keyed by role and market, with `currency_code` checked against the market). A role with no row for a market can't approve there. Replaces D16. **Decided 2026-12-10.** | One plain number meant S$5,000 in Singapore but Rp5,000 (about US$0.30) in Indonesia. Insurers set delegated authority per market in local currency, which also lets each market set its own risk appetite. Each market has one currency, so per market is the same as per currency. Trade-off: one row per role per market to maintain. |
 
 ## 3. Entity overview
 
@@ -241,29 +242,35 @@ staff, e.g. `SG_REVIEWER`. Every other call sends it as `Authorization: Bearer`,
 and the backend checks its signature, issuer and expiry. Role changes take effect
 at the next sign-in.
 
-**`approval_limits`**: the most each staff role can approve (D16). One plain
-number per role, the same in every market and not tied to a currency.
+**`approval_limits`**: the most each staff role can approve in each market, in
+the market's currency (D28, V8; replaced D16's one plain number per role).
 
 | Column | Type | Notes |
 |--------|------|-------|
 | `role_code` | `text` PK, FK → `roles` | Staff roles with `CLAIM_APPROVE` only |
-| `max_amount` | `numeric(18,2)` null | A plain number. Null means no upper limit |
+| `market_code` | `char(2)` PK, FK → `markets` | |
+| `currency_code` | `char(3) not null` | FK (`market_code`, `currency_code`) → `markets`: always the market's currency |
+| `max_amount` | `numeric(18,2)` null | In `currency_code`. Null means no upper limit |
 
-Example seed (placeholder numbers):
+A role with no row for a market can't approve there. Seed (about S$5,000 each,
+rounded; placeholders for the business to set):
 
-| Role | Max amount |
-|------|-----------:|
-| REVIEWER | 5,000 |
-| SUPERVISOR | no limit |
-
-The same number applies whatever the claim's currency: a reviewer can approve
-up to 5,000 SGD or up to 5,000 IDR.
+| Market | REVIEWER | SUPERVISOR |
+|--------|---------:|-----------:|
+| SG | 5,000 SGD | no limit |
+| MY | 17,000 MYR | no limit |
+| HK | 30,000 HKD | no limit |
+| TH | 130,000 THB | no limit |
+| ID | 60,000,000 IDR | no limit |
+| PH | 220,000 PHP | no limit |
 
 **How approval works:**
 - A reviewer who finishes reviewing moves the claim to `PENDING_APPROVAL`.
 - To approve, the person needs `CLAIM_APPROVE` in the claim's market (through
   their role there), and the claim's `approved_amount` must be at or below that
-  role's limit. If they hold several roles in that market, the highest limit counts.
+  role's limit for the claim's market. If they hold several roles in that market,
+  the highest limit counts. A limit whose currency isn't the claim's is never
+  applied.
 - If the amount is above their limit, approval is refused and the claim stays in
   `PENDING_APPROVAL` for someone with a higher limit. A supervisor can reassign
   it to that person.
@@ -618,8 +625,8 @@ consumer of `claims.events`, from the message alone.
    assignment ends `REASSIGNED`, B's row is inserted, event `REASSIGNED`
    (actor S, from A, to B).
 6. B sends it for survey; surveyor C records findings and assesses 8,000 SGD.
-7. B moves it to `PENDING_APPROVAL` and tries to approve 8,000. The reviewer
-   limit is 5,000, so it's refused (event `APPROVAL_REFUSED_OVER_LIMIT`).
+7. B moves it to `PENDING_APPROVAL` and tries to approve 8,000 SGD. The SG
+   reviewer limit is 5,000 SGD, so it's refused (event `APPROVAL_REFUSED_OVER_LIMIT`).
 8. Supervisor S, with no limit, approves: `approved_amount`, `approved_by` and
    `approved_at` set, `APPROVED` (status `SETTLED`), event `CLAIM_APPROVED`
    (limit applied: none), email `CLAIM_SETTLED`. `closed_at` is set and the
@@ -633,7 +640,7 @@ consumer of `claims.events`, from the message alone.
 | Q2 | ~~One database or one per market?~~ **Decided:** one database for now (D20). | |
 | Q3 | ~~Policies: existing system or own table?~~ **Decided:** pre-seeded `policies` table (D15). | |
 | Q4 | ~~Who can reassign?~~ **Decided:** supervisors only. | |
-| Q5 | ~~Approval limits?~~ **Decided:** yes, per staff role (D16). | |
+| Q5 | ~~Approval limits?~~ **Decided:** yes, per staff role (D16), then per role and market in local currency (D28). | |
 | Q6 | ~~Settled: approval or payment?~~ **Decided:** approval; payment out of scope (D18). | |
 | Q7 | ~~Drafts?~~ **Decided:** out of scope (D14). | |
 | Q8 | ~~Sign-up or pre-seeded?~~ **Decided:** claimant and staff accounts are pre-seeded (D19). | |
