@@ -128,6 +128,12 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<!-- spring-boot:run and test-run are local development: allow the published JWT key -->
+					<environmentVariables>
+						<JWT_ALLOW_DEV_SECRET>true</JWT_ALLOW_DEV_SECRET>
+					</environmentVariables>
+				</configuration>
 			</plugin>
 			<plugin>
 				<!-- Tests keep uploaded documents under target/, not in the project folder -->
@@ -138,6 +144,8 @@
 						<DOCUMENTS_DIR>${project.build.directory}/test-documents</DOCUMENTS_DIR>
 						<!-- Email retries after 0.2, 0.4, 0.8 and 1.6 s instead of minutes -->
 						<EMAIL_RETRY_DELAY_MS>200</EMAIL_RETRY_DELAY_MS>
+						<JWT_ALLOW_DEV_SECRET>true</JWT_ALLOW_DEV_SECRET>
+						<METRICS_SCRAPE_TOKEN>test-scrape-token</METRICS_SCRAPE_TOKEN>
 					</systemPropertyVariables>
 				</configuration>
 			</plugin>

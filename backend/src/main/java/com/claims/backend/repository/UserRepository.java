@@ -23,7 +23,16 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     @Query("update User u set u.lastLoginAt = :at where u.id = :id")
     void updateLastLoginAt(UUID id, Instant at);
 
+    /** A rehash of the same password (e.g. a stronger BCrypt cost at sign-in): tokens stay valid. */
     @Modifying
     @Query("update User u set u.passwordHash = :hash where u.id = :id")
     void updatePasswordHash(UUID id, String hash);
+
+    /** A new password: also bumps the token version, so tokens issued before it stop working. */
+    @Modifying
+    @Query("update User u set u.passwordHash = :hash, u.tokenVersion = u.tokenVersion + 1 where u.id = :id")
+    void changePassword(UUID id, String hash);
+
+    @Query("select u.tokenVersion from User u where u.id = :id")
+    Optional<Integer> findTokenVersion(UUID id);
 }

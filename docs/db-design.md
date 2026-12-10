@@ -196,6 +196,7 @@ claims:
 | `employee_code` | `text` null | Staff only; unique |
 | `status` | `text` | `ACTIVE`, `INACTIVE`, `LOCKED` |
 | `last_login_at` | `timestamptz` null | |
+| `token_version` | `integer` default 0 | Written into each access token (`ver`); bumped on password change, so older tokens stop working (V9; review 2026-12-11, F7) |
 
 Check: `user_type = 'STAFF'` if and only if `employee_code is not null`.
 

@@ -1,5 +1,6 @@
 package com.claims.backend.error;
 
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,14 +59,51 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /** Someone else changed the same record at the same moment; the client can reload and retry. */
-    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, DataIntegrityViolationException.class})
-    ProblemDetail concurrentChange(RuntimeException ex) {
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    ProblemDetail optimisticLock(ObjectOptimisticLockingFailureException ex) {
         log.info("Refused a conflicting change: {}", ex.getClass().getSimpleName());
+        return concurrentChange();
+    }
+
+    /**
+     * Only a unique or exclusion violation means two people acted at once (e.g. two pick-ups
+     * racing for the one-active-holder index). Anything else is a bug and is reported as one,
+     * not hidden as a conflict (F5, review 2026-12-11).
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail dataIntegrity(DataIntegrityViolationException ex) {
+        var state = sqlState(ex);
+        if (UNIQUE_VIOLATION.equals(state) || EXCLUSION_VIOLATION.equals(state)) {
+            log.info("Refused a conflicting change: SQL state {}", state);
+            return concurrentChange();
+        }
+        log.error("Database rejected a change (SQL state {})", state, ex);
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
+            "Something went wrong on our side. Please try again later.");
+        problem.setTitle("Internal error");
+        problem.setProperty("code", "INTERNAL_ERROR");
+        return problem;
+    }
+
+    static final String UNIQUE_VIOLATION = "23505";
+    static final String EXCLUSION_VIOLATION = "23P01";
+
+    private static ProblemDetail concurrentChange() {
         var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
             "This was changed by someone else at the same time. Reload and try again.");
         problem.setTitle("Conflicts with the current state");
         problem.setProperty("code", "CONCURRENT_CHANGE");
         return problem;
+    }
+
+    /** The SQL state of the first SQLException in the cause chain, or null. */
+    static String sqlState(Throwable ex) {
+        for (var cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && sql.getSQLState() != null) {
+                return sql.getSQLState();
+            }
+        }
+        return null;
     }
 
     /** Bean Validation failures: list each invalid field. */

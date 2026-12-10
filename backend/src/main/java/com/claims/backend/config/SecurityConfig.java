@@ -1,24 +1,30 @@
 package com.claims.backend.config;
 
-import com.claims.backend.security.ClaimsUserDetailsService;
-import com.nimbusds.jose.jwk.source.ImmutableSecret;
-import java.nio.charset.StandardCharsets;
-import java.util.Collection;
-import java.util.List;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import com.claims.backend.observability.RequestLoggingFilter;
 import com.claims.backend.observability.UserLoggingFilter;
+import com.claims.backend.repository.UserRepository;
+import com.claims.backend.security.ClaimsUserDetailsService;
+import com.claims.backend.security.TokenService;
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Base64;
+import java.util.Collection;
+import java.util.List;
+import java.util.UUID;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
 import org.springframework.security.authentication.AuthenticationEventPublisher;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -26,6 +32,10 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -36,6 +46,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -54,8 +65,12 @@ public class SecurityConfig {
 
     public static final String ROLES_CLAIM = "roles";
 
+    /** The user name Prometheus sends with the scrape token over HTTP Basic. */
+    public static final String SCRAPER_USER = "prometheus";
+
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http,
+                                            @Value("${claims.metrics.scrape-token:}") String scrapeToken) throws Exception {
         http
             // Stateless API with bearer tokens: no session, so no CSRF token needed.
             .csrf(csrf -> csrf.disable())
@@ -63,7 +78,10 @@ public class SecurityConfig {
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
+                .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                // Metrics hold business figures (volumes, approved amounts): only for the scraper with
+                // the token, or a signed-in user (F4, review 2026-12-11).
+                .requestMatchers(scraper(scrapeToken)).permitAll()
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(rolesConverter())))
@@ -88,6 +106,23 @@ public class SecurityConfig {
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
         return source;
+    }
+
+    /**
+     * GET /actuator/prometheus with {@code Authorization: Basic prometheus:<token>}. Never
+     * matches when no token is configured.
+     */
+    static RequestMatcher scraper(String token) {
+        var expected = token == null || token.isBlank() ? null
+            : ("Basic " + Base64.getEncoder().encodeToString((SCRAPER_USER + ":" + token).getBytes(StandardCharsets.UTF_8)))
+                .getBytes(StandardCharsets.UTF_8);
+        return request -> {
+            if (expected == null || !"/actuator/prometheus".equals(request.getRequestURI())) {
+                return false;
+            }
+            var header = request.getHeader(HttpHeaders.AUTHORIZATION);
+            return header != null && MessageDigest.isEqual(expected, header.getBytes(StandardCharsets.UTF_8));
+        };
     }
 
     @Bean
@@ -122,12 +157,34 @@ public class SecurityConfig {
         return new NimbusJwtEncoder(new ImmutableSecret<>(signingKey(properties)));
     }
 
-    /** Checks signature (HS256 with our key), expiry and issuer. */
+    /**
+     * Checks signature (HS256 with our key), expiry and issuer, and that the token's version
+     * is still the user's: a password change withdraws every older token (F7).
+     */
     @Bean
-    JwtDecoder jwtDecoder(JwtProperties properties) {
+    JwtDecoder jwtDecoder(JwtProperties properties, UserRepository users) {
         var decoder = NimbusJwtDecoder.withSecretKey(signingKey(properties)).macAlgorithm(MacAlgorithm.HS256).build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(properties.issuer()));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+            JwtValidators.createDefaultWithIssuer(properties.issuer()), currentVersion(users)));
         return decoder;
+    }
+
+    /** The token's {@code ver} (0 when absent, for tokens from before it existed) must equal the user's. */
+    static OAuth2TokenValidator<Jwt> currentVersion(UserRepository users) {
+        var withdrawn = OAuth2TokenValidatorResult.failure(
+            new OAuth2Error("invalid_token", "This token was withdrawn; sign in again", null));
+        return jwt -> {
+            UUID userId;
+            try {
+                userId = UUID.fromString(jwt.getSubject());
+            } catch (IllegalArgumentException | NullPointerException e) {
+                return withdrawn;
+            }
+            var claim = jwt.getClaims().get(TokenService.VERSION_CLAIM);
+            var version = claim instanceof Number n ? n.intValue() : 0;
+            return users.findTokenVersion(userId).filter(v -> v == version).isPresent()
+                ? OAuth2TokenValidatorResult.success() : withdrawn;
+        };
     }
 
     private static SecretKey signingKey(JwtProperties properties) {

@@ -28,7 +28,7 @@ I followed the brief's advice: backend first, then a working frontend on top of 
 **Size:**
 - about 7,600 lines of Java and 2,500 of TypeScript and HTML;
 - 25 tables;
-- 58 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
+- 69 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
 - the whole flow was also driven end to end in a real browser.
 
 ---
@@ -107,7 +107,7 @@ The data is ready for splitting by market: every market-specific row has a `mark
 
 The email flow is a **transactional outbox**:
 1. **Queued:** the claim change and its email row are written in one database transaction. So a change that rolls back never sends an email, and an email is never lost.
-2. **Published:** a relay publishes due rows to Kafka, keyed by claim so one claim's emails stay in order.
+2. **Published:** a relay publishes due rows to Kafka, keyed by claim so one claim's emails stay in order. With several instances, only a claim's oldest pending email can be picked, so a later one waits until the earlier one is published (or, sending directly, sent or given up on).
 3. **Sent:** a consumer sends each email.
 4. **Retries:** failed sends are retried on delayed retry topics (1, 2, 4, 8 minutes), then go to a dead-letter topic.
 
@@ -220,7 +220,15 @@ stateDiagram-v2
 - **Checked on every request:** the backend acts as its own OAuth2 resource server and checks the JWT each time.
 - **Fresh roles:** roles and permissions per market are read from the database on each request, so an admin's change or an account lock takes effect at once, not at the next sign-in.
 - **Not found rather than forbidden:** a claimant sees only their own claims, and staff only claims in their markets. Anything else returns 404, so a claim's existence isn't revealed.
-- **Hidden from claimants:** internal steps, staff names, notes and the reason for a suspected-fraud rejection.
+- **Hidden from claimants:** internal steps, staff names, notes, staff-uploaded documents (not even their names) and the reason for a suspected-fraud rejection.
+- **Signing key:** the app refuses to start with the development key published in the repository, unless that's explicitly allowed for local runs.
+- **Withdrawing tokens:** each token carries the account's token version; a password change bumps it, so older tokens stop working at once. Refresh works for up to 12 hours after signing in with the password.
+- **Separation of duties:** an admin can't change their own roles or status, so they can't make themselves a supervisor and approve money.
+- **Uploads:** the file's first bytes must match its type (PDF, JPEG, PNG, HEIC, WebP); the browser's word isn't taken for it.
+- **Metrics** need a scrape token or a sign-in: they hold business figures such as approved amounts.
+- **Errors:** only real conflicts (unique or exclusion violations) are reported as "changed by someone else"; any other database error is a 500 and logged as an error.
+
+**Review after the build:** the endpoints and frontend were reviewed against a checklist after they were built, and the eight findings were fixed with a test each: see `docs/review-2026-12-11.md`.
 
 **Trade-off, and a reversed decision:** I first moved identity to Keycloak (D25). That's the right home in a real deployment, with SSO and MFA, and the roles map straight onto it. But its configuration cost too much time in this sprint, so I reversed it (D26) and kept identity in the app. The token checking is standard, so moving back to an identity provider later changes mainly the sign-in.
 
@@ -294,7 +302,7 @@ I prioritised the workflow and the workload view because nothing else works with
 
 ## 10. Testing
 
-- **Backend (58 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
+- **Backend (69 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
   - **The full flow:** one claim from submission to settlement, with six people. It includes a pick-up conflict, a document request and upload, a survey, an approval refused over the limit, a reassignment and the emails.
   - **Rules and access:** approval limits in each market's currency (an Indonesian reviewer can approve Rp8,000,000, which the old plain 5,000 refused), reasons required, fraud hidden from the claimant, market isolation, staff-only notes, admin locks taking effect at once, refresh and password change, CORS.
   - **Kafka email:** delivered once, a duplicate message not sent twice, a bouncing address retried 5 times then sent to the dead-letter topic, rows queued until published, two relays at once sending each email once.
@@ -362,6 +370,8 @@ That checking found real bugs that I then fixed:
    - object storage for documents;
    - real SMTP or an email service;
    - container images, CI/CD;
-   - the actuator on a separate management port;
+   - the actuator on a separate management port (metrics already need a token);
+   - a virus scan on uploads (the file type is already checked against its bytes);
+   - sign-in rate limiting and lockout;
    - a multi-broker Kafka;
    - per-market data residency if required.

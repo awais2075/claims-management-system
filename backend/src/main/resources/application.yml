@@ -112,10 +112,16 @@ claims:
   # How often the backlog gauges (open, waiting, oldest claim, email outbox) are recounted.
   metrics:
     backlog-refresh: ${METRICS_BACKLOG_REFRESH:30s}
+    # Prometheus scrapes /actuator/prometheus with HTTP Basic, user "prometheus", this password.
+    # Unset: only signed-in users can read the metrics.
+    scrape-token: ${METRICS_SCRAPE_TOKEN:}
 
   jwt:
     issuer: claims-backend
     secret: ${JWT_SECRET:local-dev-only-secret-change-me-0123456789}
+    # The default key above is refused unless this is true (F1, review 2026-12-11). The Maven
+    # run goals and the tests set it; a deployed jar must set JWT_SECRET instead.
+    allow-dev-secret: ${JWT_ALLOW_DEV_SECRET:false}
     access-token-ttl: ${JWT_TTL:1h}
 
   # Claim types and their loss causes (D23). Never remove or rename a cause that claims use.

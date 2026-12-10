@@ -36,7 +36,7 @@ public class AuthController {
     /** A new token for someone whose token is still valid; call before it expires to stay signed in. */
     @PostMapping("/refresh")
     public LoginResponse refresh(@AuthenticationPrincipal Jwt jwt) {
-        return authService.refresh(UUID.fromString(jwt.getSubject()));
+        return authService.refresh(jwt);
     }
 
     /** Change your own password; the current one must be given. Existing tokens stay valid until they expire. */

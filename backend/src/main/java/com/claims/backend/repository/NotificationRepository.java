@@ -16,11 +16,18 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
      * Locks the next email due and returns it, skipping rows another instance has already
      * locked. With several app instances, each one claims different rows, so no email is picked
      * up twice. The lock is held until the caller's transaction ends.
+     * <p>
+     * Only the oldest pending email of a claim qualifies: while an earlier one is still pending
+     * (being sent by another instance, or waiting to retry), later ones for that claim wait, so
+     * a claim's emails go out in order across instances (F8, review 2026-12-11).
      */
     @Query(value = """
-        SELECT * FROM notifications
-        WHERE status = 'PENDING' AND next_attempt_at <= :now
-        ORDER BY next_attempt_at
+        SELECT * FROM notifications n
+        WHERE n.status = 'PENDING' AND n.next_attempt_at <= :now
+          AND NOT EXISTS (SELECT 1 FROM notifications earlier
+                          WHERE earlier.claim_id = n.claim_id AND earlier.status = 'PENDING'
+                            AND (earlier.created_at, earlier.id) < (n.created_at, n.id))
+        ORDER BY n.next_attempt_at
         LIMIT 1
         FOR UPDATE SKIP LOCKED""", nativeQuery = true)
     Optional<Notification> lockNextDue(Instant now);

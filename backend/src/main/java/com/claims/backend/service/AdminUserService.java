@@ -138,6 +138,11 @@ public class AdminUserService {
     public UserResponse setRoles(UUID userId, RoleGrantsRequest request) {
         var actor = access.current();
         var user = managedUser(actor, userId);
+        // Granting yourself a role (e.g. SUPERVISOR, with no approval limit) would mix managing
+        // users with approving money; another admin must do it. Same rule as setStatus.
+        if (user.getId().equals(actor.id())) {
+            throw new BusinessRuleException("CANNOT_CHANGE_SELF", "You can't change your own roles.");
+        }
         if (user.getUserType() != UserType.STAFF) {
             throw new BusinessRuleException("NOT_STAFF", "Only staff members hold roles.");
         }

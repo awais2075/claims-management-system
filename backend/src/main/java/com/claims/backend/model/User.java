@@ -60,6 +60,10 @@ public class User extends AuditableEntity {
 
     private Instant lastLoginAt;
 
+    /** Written into each access token; bumped on password change to withdraw older tokens. */
+    @Column(nullable = false)
+    private int tokenVersion;
+
     public UUID getId() {
         return id;
     }
@@ -82,6 +86,10 @@ public class User extends AuditableEntity {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
     }
 
     public void setPasswordHash(String passwordHash) {

@@ -23,6 +23,7 @@ public final class ClaimsUserDetails implements UserDetails, CredentialsContaine
     private final String homeMarket;
     private final UserStatus status;
     private final List<String> roles;
+    private final int tokenVersion;
     private String passwordHash;
 
     /**
@@ -36,7 +37,12 @@ public final class ClaimsUserDetails implements UserDetails, CredentialsContaine
         this.homeMarket = user.getHomeMarket();
         this.status = user.getStatus();
         this.roles = List.copyOf(roles);
+        this.tokenVersion = user.getTokenVersion();
         this.passwordHash = user.getPasswordHash();
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
     }
 
     public UUID getId() {

@@ -100,7 +100,7 @@ To run without Kafka, set `NOTIFICATIONS_TRANSPORT=direct` (see [Emails through 
 | URL | What it is |
 |-----|------------|
 | http://localhost:8080/actuator/health | Health check |
-| http://localhost:8080/actuator/prometheus | Metrics for Prometheus |
+| http://localhost:8080/actuator/prometheus | Metrics for Prometheus (scrape token or sign-in) |
 | http://localhost:8080/swagger-ui.html | API docs (Swagger UI) |
 
 Set `LOG_FORMAT=ecs` (or `logstash`) to switch console logs to JSON.
@@ -152,8 +152,14 @@ curl -i http://localhost:8080/api/auth/me -H "Authorization: Bearer $TOKEN"
 
 The token's `roles` claim is `CLAIMANT` for claimants, or `{MARKET}_{ROLE}` per
 grant for staff, e.g. `SG_REVIEWER`. Tokens last 1 hour (`JWT_TTL`). They're
-signed with `JWT_SECRET` (at least 32 bytes); the default in `application.yml`
-is for local development only, so set your own anywhere else.
+signed with `JWT_SECRET` (at least 32 bytes). The default in `application.yml` is
+published in this repository, so the app **refuses to start with it** unless
+`JWT_ALLOW_DEV_SECRET=true`; `./mvnw spring-boot:run`, `spring-boot:test-run` and
+the tests set that for you. A deployed jar must set `JWT_SECRET`.
+
+Changing your password withdraws every token issued before it (each token carries
+the account's token version). A token can be refreshed for up to 12 hours after
+signing in with the password (`claims.jwt.max-session`); then sign in again.
 
 ### Claims API
 
@@ -236,7 +242,7 @@ and a try-it-out page: http://localhost:8080/swagger-ui.html (sign in with
 - **No personal data:** logs carry ids and claim numbers, never names or emails (except the development email log).
 - **JSON logs:** set `LOG_FORMAT=ecs` (or `logstash`, `gelf`) for one JSON object per line, e.g. in Docker.
 
-**Metrics** at `/actuator/prometheus` (open, for the scraper; `/actuator/metrics` needs a sign-in). Tags are codes only, never ids or names.
+**Metrics** at `/actuator/prometheus`: Prometheus sends HTTP Basic, user `prometheus`, password `METRICS_SCRAPE_TOKEN`; a signed-in user can read them too. With no token set, only signed-in users can. `/actuator/metrics` needs a sign-in. Tags are codes only, never ids or names.
 
 | Metric | Type | Tags | What |
 |--------|------|------|------|
@@ -257,7 +263,7 @@ and a try-it-out page: http://localhost:8080/swagger-ui.html (sign in with
 - **Recorded after saving:** counters and timers are recorded only after the change is saved, so refused or failed actions aren't counted.
 - **Gauges:** the gauges are recounted from the database every 30 s (`METRICS_BACKLOG_REFRESH`), not on each scrape.
 
-Example: `curl -s localhost:8080/actuator/prometheus | grep ^claims_`
+Example, with the backend started with `METRICS_SCRAPE_TOKEN=local-scrape`: `curl -s -u prometheus:local-scrape localhost:8080/actuator/prometheus | grep ^claims_`
 
 ### Emails through Kafka
 

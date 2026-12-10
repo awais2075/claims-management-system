@@ -13,6 +13,7 @@ import com.claims.backend.security.AccessService;
 import com.claims.backend.security.Actor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -69,6 +70,10 @@ public class DocumentService {
         if (!ALLOWED_TYPES.contains(contentType)) {
             throw new BusinessRuleException("UNSUPPORTED_FILE_TYPE", "Upload a PDF, JPEG, PNG, HEIC or WebP file.");
         }
+        if (!contentMatches(file, contentType)) {
+            throw new BusinessRuleException("FILE_CONTENT_MISMATCH",
+                "The file isn't a real %s. Upload a PDF, JPEG, PNG, HEIC or WebP file.".formatted(label(contentType)));
+        }
 
         var document = new ClaimDocument();
         document.setClaimId(claim.getId());
@@ -98,7 +103,9 @@ public class DocumentService {
         details.put("fileName", document.getFileName());
         lifecycle.record(claim.getId(), ClaimEventType.DOCUMENT_UPLOADED, e -> {
             e.setDetails(lifecycle.toJson(details));
-            e.setVisibleToClaimant(actor.isClaimant() || type != DocumentType.SURVEY_REPORT);
+            // Only the claimant's own uploads: they can't open staff documents, so they shouldn't
+            // see their names either (F3, review 2026-12-11).
+            e.setVisibleToClaimant(actor.isClaimant());
         });
         metrics.documentUploaded(type.name(), stored.sizeBytes());
         return toResponse(document, actor);
@@ -133,6 +140,57 @@ public class DocumentService {
         return new DocumentResponse(d.getId(), d.getDocumentType().name(), d.getFileName(), d.getContentType(),
             d.getSizeBytes(), d.getChecksumSha256(), d.getCreatedAt(),
             actor.isStaff() ? views.person(d.getCreatedBy()) : null);
+    }
+
+    /**
+     * The browser's content type is only a claim: check the file's first bytes too (F6,
+     * review 2026-12-11). PDF {@code %PDF}; JPEG {@code FF D8 FF}; PNG {@code 89 50 4E 47};
+     * WebP {@code RIFF....WEBP}; HEIC {@code ....ftyp} with a HEIF brand.
+     */
+    static boolean contentMatches(MultipartFile file, String contentType) {
+        byte[] head;
+        try (var in = file.getInputStream()) {
+            head = in.readNBytes(12);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return contentMatches(head, contentType);
+    }
+
+    static boolean contentMatches(byte[] head, String contentType) {
+        return switch (contentType) {
+            case "application/pdf" -> startsWith(head, 0, "%PDF".getBytes(StandardCharsets.US_ASCII));
+            case "image/jpeg" -> startsWith(head, 0, new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});
+            case "image/png" -> startsWith(head, 0, new byte[] {(byte) 0x89, 'P', 'N', 'G'});
+            case "image/webp" -> startsWith(head, 0, "RIFF".getBytes(StandardCharsets.US_ASCII))
+                && startsWith(head, 8, "WEBP".getBytes(StandardCharsets.US_ASCII));
+            case "image/heic" -> startsWith(head, 4, "ftyp".getBytes(StandardCharsets.US_ASCII)) && head.length >= 12
+                && Set.of("heic", "heix", "hevc", "heim", "heis", "mif1", "msf1")
+                    .contains(new String(head, 8, 4, StandardCharsets.US_ASCII));
+            default -> false;
+        };
+    }
+
+    private static boolean startsWith(byte[] head, int offset, byte[] prefix) {
+        if (head.length < offset + prefix.length) {
+            return false;
+        }
+        for (var i = 0; i < prefix.length; i++) {
+            if (head[offset + i] != prefix[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String label(String contentType) {
+        return switch (contentType) {
+            case "application/pdf" -> "PDF";
+            case "image/jpeg" -> "JPEG";
+            case "image/png" -> "PNG";
+            case "image/webp" -> "WebP";
+            default -> "HEIC";
+        };
     }
 
     /** Keeps only the last path part and safe characters, so the name is fine in a download header. */
