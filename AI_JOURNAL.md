@@ -80,6 +80,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 72 | 2026-12-11 01:21 | Journal polish: resolve #12 and #14, fill the empty Reason cells (assessment feedback) | Accepted | Feedback: #12 and #14 still Pending and most Reason cells empty, though #55 and #58 said to fix them |
 | 73 | 2026-12-11 01:30 | V10 note in the design doc; commit and push on a new branch | Accepted | Keeps `main` as submitted; the feedback fixes are reviewable as one pull request |
 | 74 | 2026-12-11 01:36 | Split the work into one commit per feedback item | Accepted | The user asked why the commits didn't follow the feedback's tasks; one commit per item lets the assessor match each to the feedback |
+| 75 | 2026-12-11 01:49 | Move the feedback commits to main; add paging to the work queue | Accepted | Paging already existed (25 per page); it only shows with more than 25 claims |
+| 76 | 2026-12-11 01:55 | New submission ZIP; push to main | Accepted | The earlier ZIP (#60) predates all the feedback work |
 
 ## Entries
 
@@ -1320,5 +1322,29 @@ Results recorded in `docs/review-2026-12-11.md`. With #70, every hands-on check 
 Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, application.yml, the claims load page) were split by their individual changes, so each commit carries only its own part. Each commit was compiled (backend, and the frontend where it changed), and the final content is identical to the single commit it replaces. One stale figure was fixed on the way: SOLUTION.md's testing section said 58 backend tests instead of 69.
 
 **Why one commit at first:** the assistant chose a single commit because many files were shared between items, without asking the user. That was the wrong call to make alone.
+
+**Outcome:** Accepted.
+
+### 75. Feedback commits to main; work queue paging — 2026-12-11 01:49
+
+**Request:** "how about adding paging in work queue but before this move these commits to main branch".
+
+**What was done:**
+- `main` fast-forwarded to `feedback-fixes` (the six commits from #74, no merge commit) and pushed.
+- **Paging:** the work queue already pages, from #48: 25 claims per page, with Previous / Next and "Page N of M · X claims" under the table. The bar only appears when a tab has more than 25 claims, and the local data has at most 21 in a market, so it hadn't shown. Nothing was built; the user was asked what more they want.
+
+**Outcome:** Answered. Not committed.
+
+### 76. New submission ZIP — 2026-12-11 01:55
+
+**Request:** "create a zip file and push the code into main branch".
+
+**What was done:**
+- This entry and #75 committed and pushed to `main`.
+- `claims-platform-submission-v2.zip` created next to the project folder, outside the repository, in the same layout as #60. The first ZIP is kept unchanged. Contents:
+  - `00_SUBMISSION.md`: the index, with the repository URL and the commit on `main`, what each file is, and a table mapping each feedback point to its commit;
+  - `SOLUTION.md`, `AI_JOURNAL.md`, `README.md`;
+  - `docs/db-design.md` and `docs/review-2026-12-11.md` (new).
+- The source code stays in the repository, as before.
 
 **Outcome:** Accepted.
