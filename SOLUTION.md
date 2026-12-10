@@ -23,12 +23,12 @@ I followed the brief's advice: backend first, then a working frontend on top of 
 | Claims staff | Queue of claims waiting to be picked up, "my claims", pick up and release, request documents, schedule and record surveys, approve within an approval limit, reject with a reason, internal notes, full trail | Payment: "settled" means approved (D18) |
 | Supervisor | Claims load page: open claims per stage, waiting and ageing claims, each reviewer's and surveyor's workload, reassign from the list, approve above others' limits, team performance (built from the claim event stream), outstanding liability exposure | Case reserves set by staff, and approved claims awaiting payment (see section 9) |
 | Admin | API to list users, lock or deactivate them, and change market roles | No admin screens; user creation and password reset |
-| Platform | REST API (35 endpoints, OpenAPI/Swagger), JWT sign-in, roles per market, email outbox through Kafka with retries and a dead-letter topic, structured logs, Prometheus metrics | Live updates in the browser, deployment (CI/CD, containers for the app) |
+| Platform | REST API (37 endpoints, OpenAPI/Swagger), JWT sign-in, roles per market, email outbox through Kafka with retries and a dead-letter topic, claim events on Kafka (`claims.events`) with one consumer, structured logs, Prometheus metrics | Live updates in the browser, deployment (CI/CD, containers for the app) |
 
 **Size:**
 - about 7,600 lines of Java and 2,500 of TypeScript and HTML;
 - 25 tables;
-- 51 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
+- 58 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
 - the whole flow was also driven end to end in a real browser.
 
 ---
@@ -274,22 +274,32 @@ The brief asks what a claims officer needs to manage their workload, and what th
   - counts of open claims, claims waiting to be picked up, claims open more than 7 days, claims pending approval, and claims waiting on the claimant;
   - open claims per stage;
   - claims held per reviewer and surveyor;
-  - assign and reassign from the list.
+  - assign and reassign from the list;
+  - **team performance** for the last 30 days, per person: claims taken, approved, rejected, handed off, approvals refused over their limit, and the average time from first taking a claim to deciding it. It's built by a consumer of `claims.events` into its own read model (`team_activity`), and shows how many recent events are still to arrive.
+
+- **Outstanding liability exposure:** what the market's open claims may still cost, in its currency (`GET /api/reports/exposure`).
+  - **Each claim's estimate:** `max(0, min(base, sum insured) − excess)`, where base is the latest completed survey's assessed amount, else the claimed amount. Each estimate is labelled *assessed* or *claimed*, because a surveyor's figure is more reliable than the claimant's.
+  - **No amount:** a claim with neither amount is counted as *not estimated*, not as zero, so the total never looks better than it is.
+  - **On the page:** a tile with the total and the number not estimated; a card breaking it down by stage (where the money is held up), by basis and by claim type; and an estimate column in the open-claims list.
+  - **Live, from the claim tables.** Amounts are deliberately not on the event stream, and exposure needs current figures.
+  - **One currency per market** (D28), so amounts in different currencies are never added together.
 
 **Not built:**
-- **Outstanding liability exposure.** The data is all there: the claimed amount, the surveyor's assessed amount, the policy's cover and excess, and the currency per claim. The missing piece is a view that sums it for open claims per market and currency. The best available estimate is the assessed amount, falling back to the claimed amount, minus the excess, capped at the cover. I'd add it to the claims load page as a small endpoint plus a tile and a column.
-- **Team performance** (claims closed per person, average time to close, approvals refused over the limit). It's captured as metrics and in the trail, but not shown in the app. Prometheus or Grafana can show it today.
+- **Case reserves.** Real insurers let claims staff set a reserve on each claim, their own estimate of the final cost, and report exposure from that. Here the estimate comes from the assessed or claimed amount. A reserve would be a claim column, an endpoint, a field on the claim screen and a trail event; the estimate would then use it first.
+- **Approved claims awaiting payment.** Settled means approved, and payment is another system's job (D18). Approved claims are still owed until paid, but this system can't see when they are, so they're not in the exposure.
 
-I prioritised the workflow and the workload view because nothing else works without them. Exposure and performance are reports over data the system already keeps.
+I prioritised the workflow and the workload view because nothing else works without them. Exposure and team performance came after, as reports over data the system already keeps.
 
 ---
 
 ## 10. Testing
 
-- **Backend (51 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
+- **Backend (58 tests):** Spring Boot tests against real PostgreSQL and Kafka in Testcontainers, with real sign-ins.
   - **The full flow:** one claim from submission to settlement, with six people. It includes a pick-up conflict, a document request and upload, a survey, an approval refused over the limit, a reassignment and the emails.
-  - **Rules and access:** reasons required, fraud hidden from the claimant, market isolation, staff-only notes, admin locks taking effect at once, refresh and password change, CORS.
-  - **Kafka email:** delivered once, a duplicate message not sent twice, a bouncing address retried 5 times then sent to the dead-letter topic, rows queued until published.
+  - **Rules and access:** approval limits in each market's currency (an Indonesian reviewer can approve Rp8,000,000, which the old plain 5,000 refused), reasons required, fraud hidden from the claimant, market isolation, staff-only notes, admin locks taking effect at once, refresh and password change, CORS.
+  - **Kafka email:** delivered once, a duplicate message not sent twice, a bouncing address retried 5 times then sent to the dead-letter topic, rows queued until published, two relays at once sending each email once.
+  - **Exposure:** the estimate rule (assessed over claimed, capped at the cover, less the excess, never negative, no amount means not estimated); open claims counted and closed ones dropped; supervisors only.
+  - **Claim events:** two relays at once publish each claim's events once and in the trail's order; the consumer turns them into team performance; a redelivered event is counted once; only the market's supervisor can see the report.
   - **Observability:** request ids, logs, metrics.
 - **Frontend (8 unit tests):** formatting, and the sign-in service and roles.
 - **End to end:** the whole flow driven through the real UI in headless Chrome, as each person in turn, with screenshots reviewed. That review found and fixed six UI issues.
@@ -344,13 +354,12 @@ That checking found real bugs that I then fixed:
 
 ## 13. With more time
 
-1. **Liability exposure** on the claims load page (section 9). It's small, and the brief asks for it directly.
-2. **Team performance view:** closed per person, average time to close, ageing against a target.
-3. **Generated API client** from OpenAPI, plus contract tests in CI.
-4. **Claim events on Kafka** for other systems, and **live updates** in the browser (server-sent events) for the work queue and claims load.
-5. **Identity provider** (Keycloak, Entra ID) for single sign-on and MFA. Plus approval limits per currency, and admin screens.
-6. **Production readiness:**
-   - object storage and virus scanning for documents;
+1. **Case reserves** set by claims staff, used first in the exposure (section 9).
+2. **Generated API client** from OpenAPI, plus contract tests in CI.
+3. **More consumers of `claims.events`** (finance, fraud), and **live updates** in the browser (server-sent events) for the work queue and claims load.
+4. **Identity provider** (Keycloak, Entra ID) for single sign-on and MFA. Plus admin screens, including one for approval limits.
+5. **Production readiness:**
+   - object storage for documents;
    - real SMTP or an email service;
    - container images, CI/CD;
    - the actuator on a separate management port;

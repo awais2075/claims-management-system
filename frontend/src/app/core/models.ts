@@ -232,6 +232,24 @@ export interface StaffMember {
   activeClaims: number;
 }
 
+export interface ExposureBucket {
+  count: number;
+  amount: number;
+}
+
+/** Outstanding liability on a market's open claims, in its currency. */
+export interface Exposure {
+  market: string;
+  currencyCode: string;
+  total: number;
+  openClaims: number;
+  /** Open claims with neither an assessed nor a claimed amount. */
+  notEstimated: number;
+  bySubStatus: Record<string, ExposureBucket>;
+  byBasis: Record<string, ExposureBucket>;
+  byClaimType: Record<string, ExposureBucket>;
+  claims: { claimId: string; claimNumber: string; estimate: number | null; basis: 'ASSESSED' | 'CLAIMED' | 'NONE' }[];
+}
 
 /** One person's work in a market, from the claims.events read model. */
 export interface TeamMember {

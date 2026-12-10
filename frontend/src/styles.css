@@ -151,6 +151,11 @@ button.tile.on { border-color: var(--brand); box-shadow: 0 0 0 2px #bcd0ff; }
 .table td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .table tr:last-child td { border-bottom: none; }
 .table th.right { text-align: right; }
+.table.compact td, .table.compact th { padding: 6px 0; background: none; }
+.table.compact { margin-bottom: 14px; table-layout: fixed; }
+.table.compact th:nth-child(2) { width: 70px; }
+.table.compact th:nth-child(3) { width: 130px; }
+.warn-text.inline { display: inline; }
 .table tr.clickable { cursor: pointer; }
 .table tr.clickable:hover td { background: #f7f9ff; }
 .table tr.attention td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
@@ -189,6 +194,9 @@ button.tile.on { border-color: var(--brand); box-shadow: 0 0 0 2px #bcd0ff; }
 .bar.person span { background: var(--progress); }
 .bar-value { font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
 .bar-value small { font-weight: 500; }
+.bars.money li { grid-template-columns: 150px 1fr 180px; cursor: default; }
+.bars.money li:hover { background: none; }
+.bars.money .bar-value { white-space: nowrap; }
 
 .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .inline-form input { flex: 1; min-width: 200px; }

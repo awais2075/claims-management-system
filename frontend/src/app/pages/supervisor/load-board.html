@@ -40,6 +40,17 @@
     <div class="tile">
       <span>With the claimant</span><strong>{{ stats().withClaimant }}</strong>
     </div>
+    <div class="tile">
+      <span>Outstanding exposure</span>
+      @if (exposure(); as e) {
+        <strong>{{ wholeMoney(e.total, e.currencyCode) }}</strong>
+        <small>{{ e.openClaims }} open @if (e.notEstimated) { · <span class="warn-text inline">{{ e.notEstimated }} not estimated</span> }</small>
+      } @else if (exposureError()) {
+        <small class="bad-text">Not available</small>
+      } @else {
+        <small class="muted">Loading…</small>
+      }
+    </div>
   </div>
   @if (truncated()) {
     <p class="muted">Showing the oldest {{ list.length }} open claims.</p>
@@ -84,6 +95,57 @@
       <small class="muted">Claims held in {{ market() }} / in all markets.</small>
     </section>
   </div>
+
+  <section class="card spaced">
+    <h2>Outstanding exposure</h2>
+    @if (exposureError()) {
+      <p class="error" role="alert">{{ exposureError() }}</p>
+    } @else if (exposure(); as e) {
+      <p class="muted">
+        What open claims may still cost, in {{ e.currencyCode }}: the surveyor's assessed amount, or the claimed amount
+        until there is one, capped at the policy's cover, less the excess.
+      </p>
+      <div class="board">
+        <div>
+          <h3>By stage</h3>
+          <ul class="bars money">
+            @for (s of exposureByStage(); track s.code) {
+              <li>
+                <span class="bar-label">{{ s.name }}</span>
+                <span class="bar"><span [style.width.%]="s.width"></span></span>
+                <span class="bar-value">{{ wholeMoney(s.amount, e.currencyCode) }}<small class="muted"> · {{ s.count }} {{ s.count === 1 ? 'claim' : 'claims' }}</small></span>
+              </li>
+            }
+          </ul>
+        </div>
+        <div>
+          <h3>By basis</h3>
+          <table class="table compact">
+            <thead><tr><th></th><th class="right">Claims</th><th class="right">Estimate</th></tr></thead>
+            <tbody>
+              <tr><td>Assessed by a surveyor</td><td class="right">{{ bucket(e.byBasis, 'ASSESSED').count }}</td>
+                <td class="right">{{ wholeMoney(bucket(e.byBasis, 'ASSESSED').amount, e.currencyCode) }}</td></tr>
+              <tr><td>Claimed amount only</td><td class="right">{{ bucket(e.byBasis, 'CLAIMED').count }}</td>
+                <td class="right">{{ wholeMoney(bucket(e.byBasis, 'CLAIMED').amount, e.currencyCode) }}</td></tr>
+              <tr><td>No amount yet</td><td class="right">{{ bucket(e.byBasis, 'NONE').count }}</td><td class="right muted">not estimated</td></tr>
+            </tbody>
+          </table>
+          <h3>By claim type</h3>
+          <table class="table compact">
+            <thead><tr><th></th><th class="right">Claims</th><th class="right">Estimate</th></tr></thead>
+            <tbody>
+              @for (t of ['MOTOR', 'PROPERTY']; track t) {
+                <tr><td>{{ label(t) }}</td><td class="right">{{ bucket(e.byClaimType, t).count }}</td>
+                  <td class="right">{{ wholeMoney(bucket(e.byClaimType, t).amount, e.currencyCode) }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    } @else {
+      <p class="muted">Loading…</p>
+    }
+  </section>
 
   <section class="card flush spaced">
     <div class="section-head">
@@ -132,7 +194,7 @@
     } @else {
       <table class="table">
         <thead>
-          <tr><th>Claim</th><th>Stage</th><th>Age</th><th>Claimed</th><th>Reviewer</th><th>Surveyor</th><th></th></tr>
+          <tr><th>Claim</th><th>Stage</th><th>Age</th><th>Claimed</th><th title="What the claim may still cost">Estimate</th><th>Reviewer</th><th>Surveyor</th><th></th></tr>
         </thead>
         <tbody>
           @for (c of visible(); track c.id) {
@@ -143,6 +205,14 @@
                 @if (c.waiting) { <small class="warn-text">needs a {{ label(c.stageRole).toLowerCase() }}</small> }</td>
               <td><span [class.bad-text]="c.age > ageingDays">{{ c.age }} d</span></td>
               <td>{{ money(c.claimedAmount, c.currencyCode) }}</td>
+              <td>
+                @if (estimates().get(c.id); as est) {
+                  @if (est.estimate !== null) {
+                    {{ money(est.estimate, c.currencyCode) }}
+                    <small class="muted">{{ est.basis === 'ASSESSED' ? 'assessed' : 'claimed' }}</small>
+                  } @else { <small class="warn-text">no amount</small> }
+                }
+              </td>
               @for (role of ['REVIEWER', 'SURVEYOR']; track role) {
                 <td>
                   @for (a of c.assignees ?? []; track a.role) {
@@ -158,7 +228,7 @@
             </tr>
             @if (editing() === c.id) {
               <tr class="editing">
-                <td colspan="7">
+                <td colspan="8">
                   <form class="inline-form" (ngSubmit)="reassign(c)">
                     <select name="role" [(ngModel)]="r.role" (change)="r.assigneeId = ''">
                       <option value="REVIEWER">Reviewer</option>

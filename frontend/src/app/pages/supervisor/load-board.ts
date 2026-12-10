@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { EMPTY, expand, forkJoin, map, reduce } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { ClaimListItem, Reference, StaffMember, TeamPerformance } from '../../core/models';
+import { ClaimListItem, Exposure, Reference, StaffMember, TeamPerformance } from '../../core/models';
 import { StatusBadge } from '../../shared/status-badge';
 import { daysSince, errorMessage, label, money } from '../../shared/format';
 
@@ -53,6 +53,31 @@ export class LoadBoardPage {
   /** Built from the claims.events stream; loaded on its own so a failure doesn't hide the board. */
   protected readonly team = signal<TeamPerformance | null>(null);
   protected readonly teamError = signal('');
+  /** Outstanding liability on open claims; loaded on its own like team performance. */
+  protected readonly exposure = signal<Exposure | null>(null);
+  protected readonly exposureError = signal('');
+
+  /** Each open claim's estimate, by claim id, for the claims table. */
+  protected readonly estimates = computed(() => {
+    const map = new Map<string, Exposure['claims'][number]>();
+    for (const c of this.exposure()?.claims ?? []) map.set(c.claimId, c);
+    return map;
+  });
+
+  /** Exposure per open stage, in workflow order, with bar widths. */
+  protected readonly exposureByStage = computed(() => {
+    const e = this.exposure();
+    if (!e) return [];
+    const order = (code: string) => (WORKFLOW_ORDER.indexOf(code) + 1 || 99);
+    const stages = (this.reference()?.subStatuses ?? [])
+      .filter((s) => !s.terminal)
+      .sort((a, b) => order(a.code) - order(b.code));
+    const max = Math.max(1, ...Object.values(e.bySubStatus).map((b) => b.amount));
+    return stages.map((s) => {
+      const b = e.bySubStatus[s.code] ?? { count: 0, amount: 0 };
+      return { code: s.code, name: s.name, count: b.count, amount: b.amount, width: (b.amount / max) * 100 };
+    });
+  });
 
   /** The row being reassigned, and the form for it. */
   protected readonly editing = signal<string>('');
@@ -160,6 +185,11 @@ export class LoadBoardPage {
     const market = this.market();
     this.error.set('');
     this.teamError.set('');
+    this.exposureError.set('');
+    this.api.exposure(market).subscribe({
+      next: (e) => this.exposure.set(e),
+      error: (e) => this.exposureError.set(errorMessage(e)),
+    });
     this.api.teamPerformance(market).subscribe({
       next: (t) => this.team.set(t),
       error: (e) => this.teamError.set(errorMessage(e)),
@@ -194,6 +224,16 @@ export class LoadBoardPage {
       });
   }
 
+  /** Whole units for totals: "SGD 42,300". */
+  protected wholeMoney(amount: number, currency: string): string {
+    return new Intl.NumberFormat('en-SG', {
+      style: 'currency', currency, currencyDisplay: 'code', maximumFractionDigits: 0,
+    }).format(amount);
+  }
+
+  protected bucket(buckets: Record<string, { count: number; amount: number }>, key: string) {
+    return buckets[key] ?? { count: 0, amount: 0 };
+  }
 
   /** Under an hour in minutes (the API rounds to 0.1 h, i.e. 6 min), then hours, then days. */
   protected duration(hours: number | null): string {
