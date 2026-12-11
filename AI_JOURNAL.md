@@ -94,6 +94,7 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 86 | 2026-12-11 16:05 | #84 still Pending? Accept the email work and commit | Accepted | User tested the rejection email in Mailpit |
 | 87 | 2026-12-11 16:06 | What's still missing from the second feedback round? | Answered | Both points fixed; production mail server and four-eyes approval left as next steps |
 | 88 | 2026-12-11 16:09 | User checked the Approval limits page; close the small gaps from #87 | Accepted | User: "supervisor can update the approval limit via ui" |
+| 89 | 2026-12-11 16:10 | Push to main and create the v3 submission ZIP | Accepted | The v2 ZIP predates the second feedback round |
 
 ## Entries
 
@@ -1504,6 +1505,16 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 - **SMTP test:** `MailpitEmailTest` also checks the "documents needed" email: the reviewer's message reaches the claimant through Mailpit. With the user's manual rejection check (#86), all four claimant emails have now been seen through SMTP. 74 backend tests.
 
 **Not done yet:** pushing the commits and building the v3 submission ZIP. Both need the user's go-ahead.
+
+**Outcome:** Accepted.
+
+### 89. Push and the v3 submission ZIP — 2026-12-11 16:10
+
+**Request:** "yes, push and create the v3 zip".
+
+**What was done:**
+- `main` pushed (`69c9ee4..d8dde35`: approval limits, journal fixes, SMTP/Mailpit, gap fixes), then this entry committed and pushed.
+- `claims-platform-submission-v3.zip` created next to the project folder, in the same layout as v2 (#76), built from the pushed commit. Earlier ZIPs kept unchanged. `00_SUBMISSION.md` adds a table for the second feedback round (approval limit figures; log-only emails) with its commits and journal entries, the Mailpit URL, and design decisions D1–D29.
 
 **Outcome:** Accepted.
 
