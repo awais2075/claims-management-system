@@ -82,11 +82,12 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 74 | 2026-12-11 01:36 | Split the work into one commit per feedback item | Accepted | The user asked why the commits didn't follow the feedback's tasks; one commit per item lets the assessor match each to the feedback |
 | 75 | 2026-12-11 01:49 | Move the feedback commits to main; add paging to the work queue | Accepted | Paging already existed (25 per page); it only shows with more than 25 claims |
 | 76 | 2026-12-11 01:55 | New submission ZIP; push to main | Accepted | The earlier ZIP (#60) predates all the feedback work |
-| 77 | 2026-12-11 15:25 | Second feedback round: approval limit figures are placeholders; emails are log-only | Pending | |
-| 78 | 2026-12-11 15:35 | Approval limits: is an API needed, who may change limits, new permission or role? | Pending | |
-| 79 | 2026-12-11 15:45 | Who sets the supervisors' own limit? Is a role above supervisor needed? | Pending | |
-| 80 | 2026-12-11 15:55 | Confirm: no role above supervisor; API to edit limits (supervisors only); who can view them | Accepted | Supervisors have no limit, so no higher role is needed |
-| 81 | 2026-12-11 16:20 | Build the approval limit changes: supervisors set reviewer limits, staff view them | Accepted | |
+| 77 | 2026-12-11 15:25 | Second feedback round: approval limit figures are placeholders; emails are log-only | Partly accepted: limits done (#81); email open | User: "for email let's discuss after this" |
+| 78 | ~2026-12-11 15:28 | Approval limits: is an API needed, who may change limits, new permission or role? | Accepted | User agreed: "a supervisor can't raise its own limit" |
+| 79 | ~2026-12-11 15:31 | Who sets the supervisors' own limit? Is a role above supervisor needed? | Accepted | Supervisors have no limit, so no role above them yet; ranks built in #81 |
+| 80 | ~2026-12-11 15:34 | Confirm: no role above supervisor; API to edit limits (supervisors only); who can view them | Accepted | Supervisors have no limit, so no higher role is needed |
+| 81 | ~2026-12-11 15:36 | Build the approval limit changes: supervisors set reviewer limits, staff view them | Accepted | User: "go ahead with the approval limit changes discussed" |
+| 82 | 2026-12-11 15:54 | Resolve the Pending entries in the journal (#77–#80) | Accepted | User: "Pending in Journal" |
 
 ## Entries
 
@@ -1370,7 +1371,9 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 
 **Outcome:** Pending.
 
-### 78. Approval limits: API, who may change them, permissions — 2026-12-11 15:35
+**Outcome update (added 2026-12-11 15:54):** Partly accepted. The approval limit point was discussed in #78–#80 and built in #81. The email point is still open: the user asked to discuss it after the limits.
+
+### 78. Approval limits: API, who may change them, permissions — ~2026-12-11 15:28
 
 **Request:** "okay, do we need an api endpoint for the limit update / set ? also who can update it ? do we need a new set of permissions / roles ?"
 
@@ -1382,7 +1385,9 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 
 **Outcome:** Pending.
 
-### 79. Who sets the supervisors' limit; a role above supervisor? — 2026-12-11 15:45
+**Outcome update (added 2026-12-11 15:54):** Accepted. The user agreed ("I agree with your approach (where a supervisor can't raise its own limit)") and it was built in #81.
+
+### 79. Who sets the supervisors' limit; a role above supervisor? — ~2026-12-11 15:31
 
 **Request:** "okay, I agree with your approach (where a supervisor can't raise its own limit) - for that we can we do ? do we need another role on top of supervisors ?"
 
@@ -1395,7 +1400,9 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 
 **Outcome:** Pending.
 
-### 80. No role above supervisor; edit for supervisors, view for staff — 2026-12-11 15:55
+**Outcome update (added 2026-12-11 15:54):** Accepted. The user concluded no role above supervisor is needed while supervisors have no limit (#80); the ranks were built in #81.
+
+### 80. No role above supervisor; edit for supervisors, view for staff — ~2026-12-11 15:34
 
 **Request:** "okay, so if supervisors have no approval limits then we don't need another role right ? means we need an API endpoints (permitted to supervisors only for edit) to update the limit whereas users and reviewers can see the limit (I think currenlty reviewers can see the limit; when they put value above current limit)"
 
@@ -1407,7 +1414,9 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 
 **Outcome:** Accepted (decision); the view scope is waiting for the user.
 
-### 81. Approval limits set in the app (D29) — 2026-12-11 16:20
+**Outcome update (added 2026-12-11 15:54):** the view scope was settled by "go ahead with the approval limit changes discussed" (#81): staff in their own markets, not claimants.
+
+### 81. Approval limits set in the app (D29) — ~2026-12-11 15:36
 
 **Request:** "okay, go ahead with the approval limit changes discussed; for email let's discuss after this".
 
@@ -1420,6 +1429,14 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 - **Tests:** 3 new (viewing, a supervisor's change applying to the next approval, every refusal); 72 backend and 8 frontend tests pass.
 
 **Path changed from the discussion:** the edit endpoint is under `/api/approval-limits`, not `/api/admin/...`, since admins can't use it.
+
+**Outcome:** Accepted.
+
+### 82. Pending entries resolved — 2026-12-11 15:54
+
+**Request:** "Pending in Journal".
+
+**What was done:** #77 to #79 were still marked Pending in the summary table, and #80 said its view scope was waiting for the user, although #81 had settled them. Each now has an "Outcome update" line; the original Outcome lines are kept, as for #12 and #14 in #72. The times of #78–#81 had been guessed ahead of the clock (up to 16:20 when it was 15:54); they are corrected and marked `~` as reconstructed (#81 is when the request came; it was committed later). The summary table rows were updated, and the empty Reason cells for #77–#79 and #81 filled with the user's own words. #77 stays partly open: the email point hasn't been discussed yet.
 
 **Outcome:** Accepted.
 
