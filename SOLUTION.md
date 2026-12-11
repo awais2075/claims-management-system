@@ -28,7 +28,7 @@ I followed the brief's advice: backend first, then a working frontend on top of 
 **Size:**
 - about 7,600 lines of Java and 2,500 of TypeScript and HTML;
 - 26 tables;
-- 73 backend tests (Testcontainers: real PostgreSQL, Kafka and Mailpit) and 8 frontend unit tests;
+- 74 backend tests (Testcontainers: real PostgreSQL, Kafka and Mailpit) and 8 frontend unit tests;
 - the whole flow was also driven end to end in a real browser.
 
 ---

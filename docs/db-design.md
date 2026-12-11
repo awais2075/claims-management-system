@@ -259,7 +259,8 @@ the market's currency (D28, V8; replaced D16's one plain number per role).
 | `max_amount` | `numeric(18,2)` null | In `currency_code`. Null means no upper limit |
 
 A role with no row for a market can't approve there. Seed (about S$5,000 each,
-rounded; placeholders for the business to set):
+rounded). These are starting figures: supervisors change the reviewer limit in
+their markets in the app, and each change is kept (D29, below):
 
 | Market | REVIEWER | SUPERVISOR |
 |--------|---------:|-----------:|

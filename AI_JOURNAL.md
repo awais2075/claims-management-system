@@ -92,6 +92,8 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 84 | ~2026-12-11 15:56 | Emails over SMTP, with Mailpit in docker-compose, and tested | Accepted | User tested it: "email is captured at mailpit browser on claim rejection" |
 | 85 | 2026-12-11 16:00 | How to open Mailpit in the browser | Answered | User asked how to see the captured emails |
 | 86 | 2026-12-11 16:05 | #84 still Pending? Accept the email work and commit | Accepted | User tested the rejection email in Mailpit |
+| 87 | 2026-12-11 16:06 | What's still missing from the second feedback round? | Answered | Both points fixed; production mail server and four-eyes approval left as next steps |
+| 88 | 2026-12-11 16:09 | User checked the Approval limits page; close the small gaps from #87 | Accepted | User: "supervisor can update the approval limit via ui" |
 
 ## Entries
 
@@ -1481,6 +1483,27 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 **Request:** "84 pending ?", then "yes, I have tested, email is captured at mailpit browser on claim rejection".
 
 **What was done:** explained that #84 was Pending because the work wasn't committed and the `smtp` default hadn't been confirmed. The user then tested a claim rejection and saw the email in Mailpit (the CLAIM_REJECTED email, which the automated test doesn't cover; it covers received and settled). #84 marked Accepted and the email work committed to `main`, with #83–#86.
+
+**Outcome:** Accepted.
+
+### 87. What's left from the second feedback round — 2026-12-11 16:06
+
+**Request:** "okay, what's missing under @/tmp/feedback-v2.txt".
+
+**Answer:** both points are addressed in code (approval limits: `df713b0`; emails: `5753da2`). Left over: the seed figures are still starting values for the business to review (now through the app); the supervisors' limit only changes by migration (by design, D29); no four-eyes approval of limit changes; Mailpit only captures emails, so real delivery needs a production mail server (SPF/DKIM, bounce handling), and SMTP sign-in and TLS haven't been tried against one; only the received and settled emails are covered by the SMTP test (rejection checked by hand, documents-needed not checked); the Approval limits page wasn't checked in a browser by the assistant; the three commits aren't pushed, and the submission ZIP (v2) predates them. One wording fix suggested: the seed table note in `docs/db-design.md` still says "placeholders for the business to set".
+
+**Outcome:** Answered.
+
+### 88. Approval limits checked in the browser; small gaps closed — 2026-12-11 16:09
+
+**Request:** "yes, I have checked, supervisor can update the approval limit via ui".
+
+**What was done:**
+- **Browser check (by the user):** a supervisor changed an approval limit on the Approval limits page. This closes the gap from #87.
+- **Doc wording:** the seed table note in `docs/db-design.md` no longer says "placeholders for the business to set"; it says they're starting figures that supervisors change in the app (D29).
+- **SMTP test:** `MailpitEmailTest` also checks the "documents needed" email: the reviewer's message reaches the claimant through Mailpit. With the user's manual rejection check (#86), all four claimant emails have now been seen through SMTP. 74 backend tests.
+
+**Not done yet:** pushing the commits and building the v3 submission ZIP. Both need the user's go-ahead.
 
 **Outcome:** Accepted.
 

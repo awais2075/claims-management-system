@@ -25,7 +25,8 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * Emails sent through a real SMTP server: Mailpit, the same image as docker-compose.
- * The claimant gets the "received" email when they claim, and the decision when it's approved.
+ * The claimant gets the "received" email when they claim, the request when documents are
+ * needed, and the decision when it's approved.
  */
 class MailpitEmailTest extends ApiTestSupport {
 
@@ -75,6 +76,21 @@ class MailpitEmailTest extends ApiTestSupport {
         await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.queryForList(
             "SELECT status FROM notifications WHERE claim_id = ?::uuid", String.class, claimId).stream()
             .allMatch("SENT"::equals));
+    }
+
+    @Test
+    void claimantIsAskedForDocumentsByEmail() throws Exception {
+        var claimId = submitSgMotorClaim();
+        String claimNumber = JsonPath.read(body(getAs("claimant.sg@example.com", "/api/claims/{id}", claimId)), "$.claimNumber");
+        postAs("reviewer.sg@example.com", null, "/api/claims/{id}/pick-up", claimId).andExpect(status().isOk());
+        postAs("reviewer.sg@example.com", "{\"message\":\"Please upload the police report and two photos of the damage.\"}",
+            "/api/claims/{id}/document-requests", claimId).andExpect(status().isOk());
+
+        relay.publishDue();
+        var request = awaitEmail("We need more documents for claim " + claimNumber);
+        assertThat(JsonPath.<List<String>>read(request, "$.To[*].Address")).containsExactly("claimant.sg@example.com");
+        assertThat(JsonPath.<String>read(request, "$.Text"))
+            .contains("Please upload the police report and two photos of the damage.", "upload them in the claims portal");
     }
 
     /** Waits for the email with this subject to reach Mailpit, and returns it in full (JSON). */
