@@ -88,6 +88,10 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 80 | ~2026-12-11 15:34 | Confirm: no role above supervisor; API to edit limits (supervisors only); who can view them | Accepted | Supervisors have no limit, so no higher role is needed |
 | 81 | ~2026-12-11 15:36 | Build the approval limit changes: supervisors set reviewer limits, staff view them | Accepted | User: "go ahead with the approval limit changes discussed" |
 | 82 | 2026-12-11 15:54 | Resolve the Pending entries in the journal (#77–#80) | Accepted | User: "Pending in Journal" |
+| 83 | ~2026-12-11 15:55 | Commit the journal fixes with a meaningful message and details | Accepted | User: "commit this with meaningful message and details" |
+| 84 | ~2026-12-11 15:56 | Emails over SMTP, with Mailpit in docker-compose, and tested | Accepted | User tested it: "email is captured at mailpit browser on claim rejection" |
+| 85 | 2026-12-11 16:00 | How to open Mailpit in the browser | Answered | User asked how to see the captured emails |
+| 86 | 2026-12-11 16:05 | #84 still Pending? Accept the email work and commit | Accepted | User tested the rejection email in Mailpit |
 
 ## Entries
 
@@ -1437,6 +1441,46 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 **Request:** "Pending in Journal".
 
 **What was done:** #77 to #79 were still marked Pending in the summary table, and #80 said its view scope was waiting for the user, although #81 had settled them. Each now has an "Outcome update" line; the original Outcome lines are kept, as for #12 and #14 in #72. The times of #78–#81 had been guessed ahead of the clock (up to 16:20 when it was 15:54); they are corrected and marked `~` as reconstructed (#81 is when the request came; it was committed later). The summary table rows were updated, and the empty Reason cells for #77–#79 and #81 filled with the user's own words. #77 stays partly open: the email point hasn't been discussed yet.
+
+**Outcome:** Accepted.
+
+### 83. Detailed commit message for the journal fixes — ~2026-12-11 15:55
+
+**Request:** "okay, commit this with meaningful message and details".
+
+**What was done:** the journal changes from #82 were already committed with a one-line message (`1e4ef27`). It wasn't pushed, so its message was rewritten with the details (`35c92b2`): each entry's outcome, how it was recorded, and the time correction. The content didn't change.
+
+**Outcome:** Accepted.
+
+### 84. Emails over SMTP, Mailpit in docker-compose — ~2026-12-11 15:56
+
+**Request:** "now for the email; we need an SMTP Server for testing; can we use mailpit in docker-compose and test it ?" (feedback point 2 from #77: emails were log-only, so a claimant never received a decision).
+
+**What was done:**
+- **docker-compose:** Mailpit `axllent/mailpit:v1.34.1` (SMTP on 1025, web page on 8025, health check, keeps the latest 500 emails).
+- **Backend:** `spring-boot-starter-mail` and a new `SmtpEmailSender`, chosen by `EMAIL_SENDER` (`smtp` by default; `log` keeps the old behaviour). `spring.mail` settings from `SMTP_HOST`/`SMTP_PORT` (default `localhost:1025`), with optional sign-in and STARTTLS for a real server, and 5–10 s timeouts so a dead server fails fast and the email is retried. Sender `Claims team <claims@example.com>` (`EMAIL_FROM`). The mail health check is off: a mail outage doesn't make the backend unhealthy.
+- **Test:** `MailpitEmailTest` starts the same Mailpit image, submits and approves a claim, and reads Mailpit's API: the claimant gets "We've received your claim …" and then "Your claim … has been settled" ("approved for 3200.00 SGD"), from the right sender, and both notifications end `SENT`. The other tests use `EMAIL_SENDER=log` (set in the Maven test config). 73 backend tests pass.
+- **Docs:** README (setup, Mailpit URL, settings, new "Sending emails" section), SOLUTION.md (scope, diagram, test count, next steps).
+
+**Choice made without asking:** the default sender is `smtp`, not `log`, so a local run with `docker compose up` delivers to Mailpit with no extra setting. Running without Mailpit then needs `EMAIL_SENDER=log`, or the emails are retried and end `FAILED`.
+
+**Outcome:** Pending: not committed yet.
+
+**Outcome update (added 2026-12-11 16:05):** Accepted, with `smtp` as the default. The user tested it in the browser: "yes, I have tested, email is captured at mailpit browser on claim rejection". Committed to `main`.
+
+### 85. How to open Mailpit — 2026-12-11 16:00
+
+**Request:** "how to access the mailpit via browser".
+
+**What was done:** Mailpit wasn't running (PostgreSQL and Kafka were started before it was added), so only it was started (`docker compose up -d --wait mailpit`); http://localhost:8025 answered. Explained: restart the backend so it uses SMTP, submit and approve a claim, and the emails appear within about 15 s.
+
+**Outcome:** Answered.
+
+### 86. Email work accepted after a browser test — 2026-12-11 16:05
+
+**Request:** "84 pending ?", then "yes, I have tested, email is captured at mailpit browser on claim rejection".
+
+**What was done:** explained that #84 was Pending because the work wasn't committed and the `smtp` default hadn't been confirmed. The user then tested a claim rejection and saw the email in Mailpit (the CLAIM_REJECTED email, which the automated test doesn't cover; it covers received and settled). #84 marked Accepted and the email work committed to `main`, with #83–#86.
 
 **Outcome:** Accepted.
 

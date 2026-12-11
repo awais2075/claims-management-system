@@ -23,12 +23,12 @@ I followed the brief's advice: backend first, then a working frontend on top of 
 | Claims staff | Queue of claims waiting to be picked up, "my claims", pick up and release, request documents, schedule and record surveys, approve within an approval limit, reject with a reason, internal notes, full trail | Payment: "settled" means approved (D18) |
 | Supervisor | Claims load page: open claims per stage, waiting and ageing claims, each reviewer's and surveyor's workload, reassign from the list, approve above others' limits, team performance (built from the claim event stream), outstanding liability exposure | Case reserves set by staff, and approved claims awaiting payment (see section 9) |
 | Admin | API to list users, lock or deactivate them, and change market roles | No admin screens; user creation and password reset |
-| Platform | REST API (39 endpoints, OpenAPI/Swagger), JWT sign-in, roles per market, email outbox through Kafka with retries and a dead-letter topic, claim events on Kafka (`claims.events`) with one consumer, structured logs, Prometheus metrics | Live updates in the browser, deployment (CI/CD, containers for the app) |
+| Platform | REST API (39 endpoints, OpenAPI/Swagger), JWT sign-in, roles per market, email outbox through Kafka with retries and a dead-letter topic, sent over SMTP (Mailpit locally), claim events on Kafka (`claims.events`) with one consumer, structured logs, Prometheus metrics | Live updates in the browser, deployment (CI/CD, containers for the app) |
 
 **Size:**
 - about 7,600 lines of Java and 2,500 of TypeScript and HTML;
 - 26 tables;
-- 72 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
+- 73 backend tests (Testcontainers: real PostgreSQL, Kafka and Mailpit) and 8 frontend unit tests;
 - the whole flow was also driven end to end in a real browser.
 
 ---
@@ -67,7 +67,7 @@ flowchart LR
     K[[Kafka<br/>claims.notifications.email<br/>retry-0..3 · dlt]]
     KE[[Kafka<br/>claims.events]]
     OTHER[Finance · fraud · reporting<br/>future consumers]
-    MAIL[Email sender<br/>log today, SMTP later]
+    MAIL[Email sender<br/>SMTP · Mailpit locally]
     PROM[Prometheus]
 
     A -- "REST + JWT" --> API --> SVC --> DB
@@ -368,7 +368,7 @@ That checking found real bugs that I then fixed:
 4. **Identity provider** (Keycloak, Entra ID) for single sign-on and MFA. Plus admin screens for users. Four-eyes approval of approval-limit changes.
 5. **Production readiness:**
    - object storage for documents;
-   - real SMTP or an email service;
+   - a production mail server or email service (SPF/DKIM, bounces) behind the existing SMTP sender;
    - container images, CI/CD;
    - the actuator on a separate management port (metrics already need a token);
    - a virus scan on uploads (the file type is already checked against its bytes);

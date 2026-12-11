@@ -86,7 +86,7 @@ testing that claims on inactive policies are refused.
 
 ### Backend
 
-From `backend/`, with PostgreSQL and Kafka running (`docker compose up -d --wait`):
+From `backend/`, with PostgreSQL, Kafka and Mailpit running (`docker compose up -d --wait`):
 
 ```bash
 ./mvnw spring-boot:run   # run the app on http://localhost:8080
@@ -96,12 +96,14 @@ From `backend/`, with PostgreSQL and Kafka running (`docker compose up -d --wait
 For a quick throwaway run without Docker Compose, `./mvnw spring-boot:test-run`
 starts the app with a temporary PostgreSQL and Kafka, deleted when it stops.
 To run without Kafka, set `NOTIFICATIONS_TRANSPORT=direct` (see [Emails through Kafka](#emails-through-kafka)).
+To run without an SMTP server, set `EMAIL_SENDER=log`: emails then only go to the log.
 
 | URL | What it is |
 |-----|------------|
 | http://localhost:8080/actuator/health | Health check |
 | http://localhost:8080/actuator/prometheus | Metrics for Prometheus (scrape token or sign-in) |
 | http://localhost:8080/swagger-ui.html | API docs (Swagger UI) |
+| http://localhost:8025 | Mailpit: every email the backend sent (local SMTP server, nothing is delivered) |
 
 Set `LOG_FORMAT=ecs` (or `logstash`) to switch console logs to JSON.
 
@@ -234,7 +236,8 @@ and a try-it-out page: http://localhost:8080/swagger-ui.html (sign in with
 |----------|---------|------|
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Browser origins allowed to call the API (comma-separated) |
 | `DOCUMENTS_DIR` | `./data/documents` | Where uploaded files are kept (local disk; gitignored) |
-| `NOTIFICATIONS_ENABLED` | `true` | The job that sends queued emails every 15 s. Emails are written to the log for now |
+| `NOTIFICATIONS_ENABLED` | `true` | The job that sends queued emails every 15 s |
+| `EMAIL_SENDER` | `smtp` | `smtp` sends to the SMTP server (Mailpit locally); `log` only writes emails to the log |
 
 ### Logging and metrics
 
@@ -242,7 +245,7 @@ and a try-it-out page: http://localhost:8080/swagger-ui.html (sign in with
 - **Correlation:** every request gets an id (the caller's `X-Request-Id` if it's 8–64 safe characters, otherwise a new one). It's returned in the `X-Request-Id` response header. Each log line of the request carries `[requestId userId]`, and these are fields in JSON logs.
 - **Access log** (`com.claims.backend.access`): one line per API call with the method, path, status and time. Server errors are logged at WARN. Query strings aren't logged.
 - **Claim event log** (`com.claims.backend.events`): one line per claim trail entry, written once the change is saved, e.g. `Claim SG-MOT-2026-000015 STATUS_CHANGED RECEIVED -> UNDER_REVIEW`.
-- **No personal data:** logs carry ids and claim numbers, never names or emails (except the development email log).
+- **No personal data:** logs carry ids and claim numbers, never names or emails (except the email log with `EMAIL_SENDER=log`).
 - **JSON logs:** set `LOG_FORMAT=ecs` (or `logstash`, `gelf`) for one JSON object per line, e.g. in Docker.
 
 **Metrics** at `/actuator/prometheus`: Prometheus sends HTTP Basic, user `prometheus`, password `METRICS_SCRAPE_TOKEN`; a signed-in user can read them too. With no token set, only signed-in users can. `/actuator/metrics` needs a sign-in. Tags are codes only, never ids or names.
@@ -282,6 +285,24 @@ Emails still start in the `notifications` table (the outbox, D9), written in the
 | `NOTIFICATIONS_TRANSPORT` | `kafka` | `direct` sends from the outbox without Kafka (the previous behaviour) |
 | `EMAIL_RETRY_DELAY_MS` | `60000` | First retry delay (doubles each time) |
 | `NOTIFICATIONS_ENABLED` | `true` | `false` turns off sending (emails stay queued) |
+
+### Sending emails (SMTP and Mailpit)
+
+The consumer hands each email to an SMTP server. Locally that's **Mailpit**, started by
+`docker compose up -d --wait`: it accepts every email on port 1025 and keeps it instead of
+delivering it. Open http://localhost:8025 to read what each claimant was sent (received,
+documents needed, settled, rejected). If the SMTP server is down, the email is retried as above.
+
+| Setting | Default | What |
+|---------|---------|------|
+| `EMAIL_SENDER` | `smtp` | `log` writes emails to the log instead (tests, or no SMTP server) |
+| `EMAIL_FROM` | `Claims team <claims@example.com>` | Sender address |
+| `SMTP_HOST`, `SMTP_PORT` | `localhost`, `1025` | SMTP server (Mailpit) |
+| `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, `SMTP_STARTTLS` | empty, empty, `false`, `false` | For a real server: sign-in and TLS |
+| `MAILPIT_UI_PORT` | `8025` | Mailpit's web page (docker-compose) |
+
+A mail server outage doesn't mark the backend unhealthy (`/actuator/health`): emails wait and are retried.
+The tests send through a real Mailpit container too (`MailpitEmailTest`); the other tests use `EMAIL_SENDER=log`.
 
 **Useful commands:**
 

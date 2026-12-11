@@ -1,5 +1,5 @@
 # Local stack for the claims platform.
-#   docker compose up -d --wait   # PostgreSQL and Kafka
+#   docker compose up -d --wait   # PostgreSQL, Kafka and Mailpit
 # Backend and frontend services will be added later.
 
 services:
@@ -55,6 +55,24 @@ services:
       timeout: 10s
       retries: 12
       start_period: 15s
+    restart: unless-stopped
+
+  # Mailpit: a local SMTP server that keeps every email instead of delivering it.
+  # The backend sends to localhost:1025; read the emails at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    container_name: claims-mailpit
+    ports:
+      - "${SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    environment:
+      # Keep the latest 500 emails; older ones are deleted.
+      MP_MAX_MESSAGES: 500
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
 volumes:
