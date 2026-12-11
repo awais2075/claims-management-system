@@ -12,6 +12,7 @@ public final class Permissions {
     public static final String CLAIM_APPROVE = "CLAIM_APPROVE";
     public static final String CLAIM_REJECT = "CLAIM_REJECT";
     public static final String USER_MANAGE = "USER_MANAGE";
+    public static final String APPROVAL_LIMIT_MANAGE = "APPROVAL_LIMIT_MANAGE";
 
     private Permissions() {
     }

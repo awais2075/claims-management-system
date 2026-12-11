@@ -2,6 +2,7 @@ package com.claims.backend.workflow;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.claims.backend.TestcontainersConfiguration;
@@ -56,6 +57,11 @@ abstract class ApiTestSupport {
             request.contentType(MediaType.APPLICATION_JSON).content(json);
         }
         return mvc.perform(request);
+    }
+
+    ResultActions putAs(String email, String json, String url, Object... vars) throws Exception {
+        return mvc.perform(put(url, vars).header("Authorization", "Bearer " + token(email))
+            .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     static String body(ResultActions result) throws Exception {

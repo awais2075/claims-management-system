@@ -2,6 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, shareReplay } from 'rxjs';
 import {
+  ApprovalLimit,
+  ApprovalLimits,
   Assignment,
   ClaimAction,
   ClaimDetail,
@@ -163,5 +165,13 @@ export class ApiService {
 
   teamPerformance(market: string, days = 30): Observable<TeamPerformance> {
     return this.http.get<TeamPerformance>('/api/reports/team-performance', { params: { market, days } });
+  }
+
+  approvalLimits(): Observable<ApprovalLimits> {
+    return this.http.get<ApprovalLimits>('/api/approval-limits');
+  }
+
+  setApprovalLimit(market: string, role: string, maxAmount: number, reason: string): Observable<ApprovalLimit> {
+    return this.http.put<ApprovalLimit>(`/api/approval-limits/${market}/${role}`, { maxAmount, reason });
   }
 }

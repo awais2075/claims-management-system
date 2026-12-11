@@ -1,0 +1,87 @@
+<div class="page-head">
+  <div>
+    <h1>Approval limits</h1>
+    <p class="muted">The most each role can approve on one claim, in each market's currency. Larger claims need a supervisor.</p>
+  </div>
+  <button (click)="load()">Refresh</button>
+</div>
+
+@if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+@if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+
+@if (data(); as d) {
+  @if (d.mine.length > 0) {
+    <div class="callout">
+      @for (m of d.mine; track m.marketCode) {
+        <p>
+          Your limit in {{ m.marketCode }}:
+          <strong>{{ m.maxAmount === null ? 'no limit' : money(m.maxAmount, m.currencyCode) }}</strong>
+        </p>
+      }
+    </div>
+  }
+
+  @for (m of markets(); track m.code) {
+    <section class="card flush spaced">
+      <div class="section-head"><h2>{{ m.code }} <span class="pill">{{ m.currency }}</span></h2></div>
+      <table class="table">
+        <thead><tr><th>Role</th><th class="right">Limit</th><th>Last changed</th><th></th></tr></thead>
+        <tbody>
+          @for (l of m.limits; track key(l)) {
+            <tr>
+              <td>{{ l.roleName }}</td>
+              <td class="right">{{ l.maxAmount === null ? 'No limit' : money(l.maxAmount, l.currencyCode) }}</td>
+              <td class="muted">{{ dateTime(l.updatedAt) }} @if (l.updatedBy?.fullName) { · {{ l.updatedBy!.fullName }} }</td>
+              <td class="right">
+                @if (l.editable) { <button class="link" (click)="edit(l)">{{ editing() === key(l) ? 'Cancel' : 'Change' }}</button> }
+              </td>
+            </tr>
+            @if (editing() === key(l)) {
+              <tr>
+                <td colspan="4">
+                  <form class="panel" (ngSubmit)="save(l)">
+                    <div class="grid2">
+                      <label>New limit ({{ l.currencyCode }})
+                        <input name="amount" type="number" min="0.01" step="0.01" [(ngModel)]="f.amount" required />
+                      </label>
+                      <label>Reason <small class="muted">(kept in the history)</small>
+                        <input name="reason" [(ngModel)]="f.reason" required maxlength="2000" />
+                      </label>
+                    </div>
+                    <button class="primary" [disabled]="busy() || !f.amount || !f.reason.trim()">Save limit</button>
+                  </form>
+                </td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </section>
+  }
+
+  <section class="card flush">
+    <div class="section-head"><h2>Changes</h2></div>
+    @if (d.changes.length === 0) {
+      <p class="muted pad">No changes yet: the limits are the starting figures.</p>
+    } @else {
+      <table class="table">
+        <thead><tr><th>When</th><th>Market</th><th>Role</th><th class="right">From</th><th class="right">To</th><th>By</th><th>Reason</th></tr></thead>
+        <tbody>
+          @for (c of d.changes; track c.changedAt + c.marketCode + c.roleCode) {
+            <tr>
+              <td>{{ dateTime(c.changedAt) }}</td>
+              <td>{{ c.marketCode }}</td>
+              <td>{{ label(c.roleCode) }}</td>
+              <td class="right">{{ c.oldMaxAmount === null ? '—' : money(c.oldMaxAmount, c.currencyCode) }}</td>
+              <td class="right">{{ money(c.newMaxAmount, c.currencyCode) }}</td>
+              <td>{{ c.changedBy?.fullName ?? 'Unknown' }}</td>
+              <td>{{ c.reason }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </section>
+} @else if (!error()) {
+  <p class="muted">Loading…</p>
+}

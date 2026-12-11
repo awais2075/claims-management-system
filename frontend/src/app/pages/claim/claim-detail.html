@@ -94,7 +94,16 @@
                   </label>
                   <label>Note <input name="note" [(ngModel)]="f.note" maxlength="2000" /></label>
                 </div>
-                <small class="muted">Amounts above your approval limit are refused and need a supervisor.</small>
+                @if (myLimit() === null) {
+                  <small class="muted">You have no approval limit in {{ c.marketCode }}.</small>
+                } @else if (myLimit() !== undefined) {
+                  <small [class.bad-text]="overLimit()" [class.muted]="!overLimit()">
+                    Your approval limit in {{ c.marketCode }} is {{ money(myLimit()!, c.currencyCode) }}.
+                    @if (overLimit()) { This amount is above it, so it will be refused and a supervisor must approve it. }
+                  </small>
+                } @else {
+                  <small class="muted">Amounts above your approval limit are refused and need a supervisor.</small>
+                }
                 <button class="good" [disabled]="busy() || !f.amount">Approve and settle</button>
               </form>
             }

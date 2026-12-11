@@ -82,6 +82,11 @@ A record of requests made to the AI assistant, what it proposed, and the outcome
 | 74 | 2026-12-11 01:36 | Split the work into one commit per feedback item | Accepted | The user asked why the commits didn't follow the feedback's tasks; one commit per item lets the assessor match each to the feedback |
 | 75 | 2026-12-11 01:49 | Move the feedback commits to main; add paging to the work queue | Accepted | Paging already existed (25 per page); it only shows with more than 25 claims |
 | 76 | 2026-12-11 01:55 | New submission ZIP; push to main | Accepted | The earlier ZIP (#60) predates all the feedback work |
+| 77 | 2026-12-11 15:25 | Second feedback round: approval limit figures are placeholders; emails are log-only | Pending | |
+| 78 | 2026-12-11 15:35 | Approval limits: is an API needed, who may change limits, new permission or role? | Pending | |
+| 79 | 2026-12-11 15:45 | Who sets the supervisors' own limit? Is a role above supervisor needed? | Pending | |
+| 80 | 2026-12-11 15:55 | Confirm: no role above supervisor; API to edit limits (supervisors only); who can view them | Accepted | Supervisors have no limit, so no higher role is needed |
+| 81 | 2026-12-11 16:20 | Build the approval limit changes: supervisors set reviewer limits, staff view them | Accepted | |
 
 ## Entries
 
@@ -1348,3 +1353,73 @@ Files changed by several items (SOLUTION.md, README.md, docs/db-design.md, appli
 - The source code stays in the repository, as before.
 
 **Outcome:** Accepted.
+
+### 77. Second feedback round: placeholders and log-only emails — 2026-12-11 15:25
+
+**Request:** "read the file @/tmp/feedback-v2.txt and let me know, what to do with the observations (share what is present and what can be updated)".
+
+**Feedback:**
+1. Approval limit figures are placeholders for the business to set (D28).
+2. Emails are log-only (no SMTP), so a claimant never actually receives a decision.
+
+**What is present:**
+- Limits: seeded in `V8__approval_limits_per_market.sql` (reviewer about S$5,000 in each market, supervisor unlimited), read only by `ClaimWorkflowService`. No API or screen to change them; SOLUTION.md assumption 7 and next step 4 say so.
+- Emails: the full outbox → Kafka → consumer pipeline with retries and a dead-letter topic is built, but the one `EmailSender` is `LoggingEmailSender`. No mail dependency; SOLUTION.md lists real SMTP as a next step.
+
+**Proposed (not done):** for 1, an admin API (and screen) to view and change limits per role and market, with each change in the audit trail; for 2, an SMTP `EmailSender` (Spring Mail) chosen by config, with Mailpit in docker-compose so the emails can be seen locally, keeping the logging sender as the default for tests. Waiting for the user to choose.
+
+**Outcome:** Pending.
+
+### 78. Approval limits: API, who may change them, permissions — 2026-12-11 15:35
+
+**Request:** "okay, do we need an api endpoint for the limit update / set ? also who can update it ? do we need a new set of permissions / roles ?"
+
+**Proposed (not done):**
+- **API:** yes, a small one: `GET /api/approval-limits` for staff in their markets, and `PUT /api/admin/approval-limits/{market}/{role}` to change a limit. Without it, every change by the business needs a developer and a migration. Each change is kept in a history table (old and new value, who changed it, when).
+- **Who:** not ADMIN. Admins manage users, and the project already keeps managing users apart from approving money (`CANNOT_CHANGE_SELF`). An admin who could also raise limits could give a reviewer more authority on their own. Instead: supervisors, in their own markets, and not for a role they hold themselves.
+- **Permissions:** one new permission, `APPROVAL_LIMIT_MANAGE`, granted to SUPERVISOR, scoped per market like the others. No new role: code checks permissions, not role names (D3), so a "Head of Claims" role can be added later just by granting it the permission.
+- **Later, not now:** four-eyes approval of a limit change (one person proposes, another approves).
+
+**Outcome:** Pending.
+
+### 79. Who sets the supervisors' limit; a role above supervisor? — 2026-12-11 15:45
+
+**Request:** "okay, I agree with your approach (where a supervisor can't raise its own limit) - for that we can we do ? do we need another role on top of supervisors ?"
+
+**User's decision:** agreed that supervisors set limits but can't change the limit of a role they hold.
+
+**Proposed (not done):**
+- **No new role now.** Supervisors have no limit today, so nothing about their limit needs setting. Supervisors set reviewer limits in their markets. The supervisor limit stays a governance decision, changed by migration. Any chain ends at a top level set outside the app.
+- **Ready for one later:** give roles a rank (`roles.authority_rank`: REVIEWER 10, SUPERVISOR 20). Rule: you can set limits only for roles ranked below your highest role in that market. A HEAD_OF_CLAIMS role (rank 30, unlimited) can then be added with a migration and no code change.
+- **When a role above becomes necessary:** as soon as the business caps supervisors. Claims above the cap then need someone with a higher (or no) limit; without one they would wait in PENDING_APPROVAL forever.
+
+**Outcome:** Pending.
+
+### 80. No role above supervisor; edit for supervisors, view for staff — 2026-12-11 15:55
+
+**Request:** "okay, so if supervisors have no approval limits then we don't need another role right ? means we need an API endpoints (permitted to supervisors only for edit) to update the limit whereas users and reviewers can see the limit (I think currenlty reviewers can see the limit; when they put value above current limit)"
+
+**User's decision:** no role above supervisor; an API to edit limits, for supervisors only.
+
+**Checked:** reviewers see their limit today only after a refused approval: the 422 `OVER_APPROVAL_LIMIT` message carries the figure (`ClaimWorkflowService.java:274`). The approve form shows only a general hint ("Amounts above your approval limit are refused…") with no figure, and no endpoint returns limits.
+
+**Proposed (not done):** viewing for staff in their own markets, not claimants (limits are internal authority, and showing them would tell a claimant the amount below which one reviewer decides alone); the approve form shows the reviewer's limit before they submit.
+
+**Outcome:** Accepted (decision); the view scope is waiting for the user.
+
+### 81. Approval limits set in the app (D29) — 2026-12-11 16:20
+
+**Request:** "okay, go ahead with the approval limit changes discussed; for email let's discuss after this".
+
+**What was done:**
+- **V11 migration:** `roles.authority_rank` (REVIEWER 10, SUPERVISOR 20), the permission `APPROVAL_LIMIT_MANAGE` granted to SUPERVISOR, and the `approval_limit_changes` history table.
+- **API:** `GET /api/approval-limits` (staff, their markets: limits, their own limit, latest 50 changes; claimants get 403) and `PUT /api/approval-limits/{market}/{role}` (`maxAmount`, `reason`). Rules: the permission in that market; only roles ranked below yours (so not SUPERVISOR); positive amount, never "no limit"; not above your own limit; the same value again is `NO_CHANGE`. Admins can't change limits. The row is locked while it changes.
+- **One place for the limit logic:** `ApprovalLimitService.limitIn`, now also used by the approval check.
+- **Frontend:** the approve form shows "Your approval limit in SG is 5,000 SGD" and warns before submitting an amount above it. A new **Approval limits** page for all staff, with Change buttons for supervisors and the history of changes.
+- **Docs:** D29 in `docs/db-design.md` (roles, permission table, history table, Q5), SOLUTION.md (assumption 7, 39 endpoints, 72 tests, 26 tables, next steps), README (endpoints, screens).
+- **Tests:** 3 new (viewing, a supervisor's change applying to the next approval, every refusal); 72 backend and 8 frontend tests pass.
+
+**Path changed from the discussion:** the edit endpoint is under `/api/approval-limits`, not `/api/admin/...`, since admins can't use it.
+
+**Outcome:** Accepted.
+

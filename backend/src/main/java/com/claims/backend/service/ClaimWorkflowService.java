@@ -11,21 +11,16 @@ import com.claims.backend.dto.request.WithdrawalRequest;
 import com.claims.backend.dto.response.ClaimDetailResponse;
 import com.claims.backend.error.BusinessRuleException;
 import com.claims.backend.error.ConflictException;
-import com.claims.backend.model.ApprovalLimit;
-import com.claims.backend.model.ApprovalLimitId;
 import com.claims.backend.model.Claim;
 import com.claims.backend.model.ClaimAssignment;
-import com.claims.backend.model.RolePermissionId;
 import com.claims.backend.model.StaffMarketRoleId;
 import com.claims.backend.model.enums.AssignmentEndReason;
 import com.claims.backend.model.enums.AssignmentType;
 import com.claims.backend.model.enums.ClaimEventType;
 import com.claims.backend.model.enums.UserStatus;
 import com.claims.backend.model.enums.UserType;
-import com.claims.backend.repository.ApprovalLimitRepository;
 import com.claims.backend.repository.ClaimAssignmentRepository;
 import com.claims.backend.repository.PolicyRepository;
-import com.claims.backend.repository.RolePermissionRepository;
 import com.claims.backend.repository.StaffMarketRoleRepository;
 import com.claims.backend.repository.UserRepository;
 import com.claims.backend.security.AccessService;
@@ -76,16 +71,15 @@ public class ClaimWorkflowService {
     private final ClaimAssignmentRepository assignments;
     private final UserRepository users;
     private final StaffMarketRoleRepository staffRoles;
-    private final RolePermissionRepository rolePermissions;
-    private final ApprovalLimitRepository approvalLimits;
+    private final ApprovalLimitService approvalLimits;
     private final PolicyRepository policies;
     private final ClaimMetrics metrics;
     private final Clock clock;
 
     public ClaimWorkflowService(AccessService access, ClaimAccess claimAccess, ClaimLifecycle lifecycle,
                                 ClaimViews views, ClaimAssignmentRepository assignments, UserRepository users,
-                                StaffMarketRoleRepository staffRoles, RolePermissionRepository rolePermissions,
-                                ApprovalLimitRepository approvalLimits, PolicyRepository policies, ClaimMetrics metrics,
+                                StaffMarketRoleRepository staffRoles, ApprovalLimitService approvalLimits,
+                                PolicyRepository policies, ClaimMetrics metrics,
                                 Clock clock) {
         this.access = access;
         this.metrics = metrics;
@@ -95,7 +89,6 @@ public class ClaimWorkflowService {
         this.assignments = assignments;
         this.users = users;
         this.staffRoles = staffRoles;
-        this.rolePermissions = rolePermissions;
         this.approvalLimits = approvalLimits;
         this.policies = policies;
         this.clock = clock;
@@ -305,36 +298,9 @@ public class ClaimWorkflowService {
         return views.detail(claim, actor);
     }
 
-    /**
-     * The highest limit among the person's approving roles in the claim's market, in the
-     * market's currency (D28); empty means no limit. A role with CLAIM_APPROVE but no limit
-     * row for the market, or a limit in another currency than the claim's, approves nothing.
-     */
+    /** The person's limit in the claim's market and currency (D28); empty means no limit. */
     Optional<BigDecimal> approvalLimit(Actor actor, Claim claim) {
-        var market = claim.getMarketCode();
-        BigDecimal highest = BigDecimal.ZERO;
-        for (var role : actor.rolesIn(market)) {
-            if (!rolePermissions.existsById(new RolePermissionId(role, Permissions.CLAIM_APPROVE))) {
-                continue;
-            }
-            var limit = approvalLimits.findById(new ApprovalLimitId(role, market))
-                .filter(l -> {
-                    var sameCurrency = l.getCurrencyCode().equals(claim.getCurrencyCode());
-                    if (!sameCurrency) {
-                        log.warn("Approval limit for {} in {} is in {}, but claim {} is in {}; not applied",
-                            role, market, l.getCurrencyCode(), claim.getClaimNumber(), claim.getCurrencyCode());
-                    }
-                    return sameCurrency;
-                });
-            if (limit.isPresent() && limit.get().getMaxAmount() == null) {
-                return Optional.empty();
-            }
-            var max = limit.map(ApprovalLimit::getMaxAmount).orElse(BigDecimal.ZERO);
-            if (max.compareTo(highest) > 0) {
-                highest = max;
-            }
-        }
-        return Optional.of(highest);
+        return approvalLimits.limitIn(actor, claim.getMarketCode(), claim.getCurrencyCode());
     }
 
     private String pickUpRole(Claim claim, Actor actor, String requested) {

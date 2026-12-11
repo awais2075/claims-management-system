@@ -31,6 +31,11 @@ export const routes: Routes = [
         canActivate: [staffOnly],
         loadComponent: () => import('./pages/staff/work-queue').then((m) => m.WorkQueuePage),
       },
+      {
+        path: 'approval-limits',
+        canActivate: [staffOnly],
+        loadComponent: () => import('./pages/staff/approval-limits').then((m) => m.ApprovalLimitsPage),
+      },
       // Supervisors
       {
         path: 'supervisor',

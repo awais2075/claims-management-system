@@ -23,6 +23,12 @@ public class Role extends AuditableEntity {
 
     private String description;
 
+    /**
+     * Approval authority (D29): a role may set approval limits only for roles ranked below it.
+     * Null for roles that don't approve.
+     */
+    private Short authorityRank;
+
     public String getCode() {
         return code;
     }
@@ -45,5 +51,13 @@ public class Role extends AuditableEntity {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public Short getAuthorityRank() {
+        return authorityRank;
+    }
+
+    public void setAuthorityRank(Short authorityRank) {
+        this.authorityRank = authorityRank;
     }
 }

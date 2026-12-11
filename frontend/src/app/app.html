@@ -12,6 +12,9 @@
       @if (auth.isSupervisor()) {
         <a routerLink="/supervisor" routerLinkActive="active">Claims load</a>
       }
+      @if (auth.isStaff()) {
+        <a routerLink="/approval-limits" routerLinkActive="active">Approval limits</a>
+      }
     </nav>
     <div class="who">
       <div>

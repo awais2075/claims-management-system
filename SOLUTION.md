@@ -23,12 +23,12 @@ I followed the brief's advice: backend first, then a working frontend on top of 
 | Claims staff | Queue of claims waiting to be picked up, "my claims", pick up and release, request documents, schedule and record surveys, approve within an approval limit, reject with a reason, internal notes, full trail | Payment: "settled" means approved (D18) |
 | Supervisor | Claims load page: open claims per stage, waiting and ageing claims, each reviewer's and surveyor's workload, reassign from the list, approve above others' limits, team performance (built from the claim event stream), outstanding liability exposure | Case reserves set by staff, and approved claims awaiting payment (see section 9) |
 | Admin | API to list users, lock or deactivate them, and change market roles | No admin screens; user creation and password reset |
-| Platform | REST API (37 endpoints, OpenAPI/Swagger), JWT sign-in, roles per market, email outbox through Kafka with retries and a dead-letter topic, claim events on Kafka (`claims.events`) with one consumer, structured logs, Prometheus metrics | Live updates in the browser, deployment (CI/CD, containers for the app) |
+| Platform | REST API (39 endpoints, OpenAPI/Swagger), JWT sign-in, roles per market, email outbox through Kafka with retries and a dead-letter topic, claim events on Kafka (`claims.events`) with one consumer, structured logs, Prometheus metrics | Live updates in the browser, deployment (CI/CD, containers for the app) |
 
 **Size:**
 - about 7,600 lines of Java and 2,500 of TypeScript and HTML;
-- 25 tables;
-- 69 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
+- 26 tables;
+- 72 backend tests (Testcontainers: real PostgreSQL and Kafka) and 8 frontend unit tests;
 - the whole flow was also driven end to end in a real browser.
 
 ---
@@ -43,7 +43,7 @@ The brief is deliberately open, so I wrote down how I read it and went ahead.
 4. **Settled means approved.** Paying the claimant is another system's job (D18).
 5. **Two claim types,** motor and property, with a fixed list of causes per type, kept in configuration (D23).
 6. **Staff roles** are reviewer, surveyor, supervisor and admin, granted per market. A person can be a reviewer in SG and MY and nothing in TH (D2).
-7. **Approval limits are per role and market, in the market's currency** (D28): a reviewer can approve up to 5,000 SGD in Singapore or 60,000,000 IDR in Indonesia, about the same value; supervisors have no limit. The figures are placeholders for the business to set. The first version used one plain number for every market (D16), which meant S$5,000 in Singapore but Rp5,000 in Indonesia; the assessment feedback pointed this out and it was changed.
+7. **Approval limits are per role and market, in the market's currency** (D28): a reviewer can approve up to 5,000 SGD in Singapore or 60,000,000 IDR in Indonesia, about the same value; supervisors have no limit. The figures are starting placeholders; supervisors now change the reviewer limit in their markets from the Approval limits page, with a reason and a history (D29). The first version used one plain number for every market (D16), which meant S$5,000 in Singapore but Rp5,000 in Indonesia; the assessment feedback pointed this out and it was changed.
 8. **Claimants see less than staff.** They see a simple status (Submitted, In progress, Action required, Settled, Rejected, Withdrawn). Staff see the internal step (Under review, Survey scheduled, Pending approval…) (D5).
 
 ---
@@ -365,7 +365,7 @@ That checking found real bugs that I then fixed:
 1. **Case reserves** set by claims staff, used first in the exposure (section 9).
 2. **Generated API client** from OpenAPI, plus contract tests in CI.
 3. **More consumers of `claims.events`** (finance, fraud), and **live updates** in the browser (server-sent events) for the work queue and claims load.
-4. **Identity provider** (Keycloak, Entra ID) for single sign-on and MFA. Plus admin screens, including one for approval limits.
+4. **Identity provider** (Keycloak, Entra ID) for single sign-on and MFA. Plus admin screens for users. Four-eyes approval of approval-limit changes.
 5. **Production readiness:**
    - object storage for documents;
    - real SMTP or an email service;

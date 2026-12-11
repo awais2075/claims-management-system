@@ -56,6 +56,7 @@ and sign-up (all accounts are pre-seeded).
 | D26 | **The backend signs people in and holds roles and permissions itself** (back to D2, D3). Users sign in with email and password (BCrypt hash in `users.password_hash`); the backend issues its own signed JWT access token and checks it on every request. Keycloak is removed; `users.external_id` is dropped. **Decided 2026-12-08.** | Keycloak had configuration issues, and there isn't time to work through them. Our own tables are simple, already designed, and enough for pre-seeded accounts. Trade-off: no password reset, MFA or SSO out of the box; add them later or revisit an identity provider. |
 | D27 | **The claim trail is published to Kafka** (`claims.events`) through its own outbox, `claim_event_outbox`, filled by a trigger on `claim_events`. A consumer builds the team performance read model, `team_activity`. **Decided 2026-12-10.** | Other systems can follow claims without calling the API, and team performance gets its data from the stream rather than from the claim tables. The trail stays append-only: only the outbox row is marked published. Trade-off: a trigger is less visible than code, but no writer can skip it. |
 | D28 | **Approval limits per role and market, in the market's currency** (`approval_limits` keyed by role and market, with `currency_code` checked against the market). A role with no row for a market can't approve there. Replaces D16. **Decided 2026-12-10.** | One plain number meant S$5,000 in Singapore but Rp5,000 (about US$0.30) in Indonesia. Insurers set delegated authority per market in local currency, which also lets each market set its own risk appetite. Each market has one currency, so per market is the same as per currency. Trade-off: one row per role per market to maintain. |
+| D29 | **Approval limits set in the app, by supervisors, for roles ranked below theirs** (`roles.authority_rank`, permission `APPROVAL_LIMIT_MANAGE`, history in `approval_limit_changes`; V11). Staff see the limits in their own markets; claimants don't. A supervisor sets the reviewer limit in the markets they supervise, with a reason, never above their own limit and never to "no limit". Nobody changes the limit of their own rank, so the supervisors' limit (none) is still set by migration. Admins can't change limits. **Decided 2026-12-11.** | Assessment feedback: the D28 figures were placeholders the business couldn't change without a developer. Admins manage users, and the design already keeps that apart from approving money (an admin can't give themselves a role), so they don't set limits either. Ranks instead of a fixed "supervisors set reviewers" rule mean a higher role (e.g. Head of Claims) can be added later by migration alone; it's only needed if supervisors are ever given a limit, since claims above every limit would otherwise wait in `PENDING_APPROVAL` for good. Later: four-eyes approval of a change. |
 
 ## 3. Entity overview
 
@@ -205,8 +206,11 @@ Check: `user_type = 'STAFF'` if and only if `employee_code is not null`.
 no password and can't sign in. It's the `created_by` and `updated_by` for seed
 data and automatic actions (D21), including its own row.
 
-**`roles`**: `REVIEWER`, `SURVEYOR`, `SUPERVISOR`, `ADMIN` (code PK, name, description).
-Claimants have no role row; `user_type = 'CLAIMANT'` is enough.
+**`roles`**: `REVIEWER`, `SURVEYOR`, `SUPERVISOR`, `ADMIN` (code PK, name, description,
+`authority_rank`). Claimants have no role row; `user_type = 'CLAIMANT'` is enough.
+`authority_rank` (`smallint` null, V11, D29) orders the approving roles: REVIEWER 10,
+SUPERVISOR 20; null for roles that don't approve. A role may set approval limits only
+for roles ranked below it.
 
 **`staff_market_roles`**: which staff member holds which role in which market (D2).
 
@@ -229,6 +233,7 @@ Claimants have no role row; `user_type = 'CLAIMANT'` is enough.
 | `SURVEY_RECORD` | | ✓ | | |
 | `CLAIM_APPROVE` (within the approval limit) / `CLAIM_REJECT` | ✓ | | ✓ | |
 | `USER_MANAGE` | | | | ✓ |
+| `APPROVAL_LIMIT_MANAGE` (limits of lower-ranked roles, V11, D29) | | | ✓ | |
 
 A check is always "permission + market": a reviewer in SG has the reviewer
 permissions on SG claims only.
@@ -277,6 +282,26 @@ rounded; placeholders for the business to set):
   it to that person.
 - The limit applied is copied into the `CLAIM_APPROVED` event's `details`. The
   trail then shows which limit allowed the approval, even if limits change later.
+
+**Changing a limit (D29, V11):** `PUT /api/approval-limits/{market}/{role}` with
+`maxAmount` and `reason`. It needs `APPROVAL_LIMIT_MANAGE` in the market, the role
+must rank below the highest role the person holds there, and the amount must be
+positive and not above the person's own limit. So a supervisor sets the reviewer
+limit in their markets; nobody sets the supervisors'. The row is locked while it
+changes, and each change is written to `approval_limit_changes`:
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | `uuid` PK | `default uuidv7()` |
+| `role_code` | `text` FK → `roles` | |
+| `market_code` | `char(2)` FK → `markets` | |
+| `currency_code` | `char(3)` | FK (`market_code`, `currency_code`) → `markets` |
+| `old_max_amount` | `numeric(18,2)` null | Null: no limit, or no row before |
+| `new_max_amount` | `numeric(18,2) not null` | Positive (check) |
+| `reason` | `text not null` | |
+| `created_at`, `created_by` | | When, and who made the change |
+
+Rows are only ever inserted. Index on (`market_code`, `role_code`, `created_at desc`).
 
 ### 4.3 Policies (pre-seeded)
 
@@ -641,7 +666,7 @@ consumer of `claims.events`, from the message alone.
 | Q2 | ~~One database or one per market?~~ **Decided:** one database for now (D20). | |
 | Q3 | ~~Policies: existing system or own table?~~ **Decided:** pre-seeded `policies` table (D15). | |
 | Q4 | ~~Who can reassign?~~ **Decided:** supervisors only. | |
-| Q5 | ~~Approval limits?~~ **Decided:** yes, per staff role (D16), then per role and market in local currency (D28). | |
+| Q5 | ~~Approval limits?~~ **Decided:** yes, per staff role (D16), then per role and market in local currency (D28), set in the app by supervisors for reviewers (D29). | |
 | Q6 | ~~Settled: approval or payment?~~ **Decided:** approval; payment out of scope (D18). | |
 | Q7 | ~~Drafts?~~ **Decided:** out of scope (D14). | |
 | Q8 | ~~Sign-up or pre-seeded?~~ **Decided:** claimant and staff accounts are pre-seeded (D19). | |

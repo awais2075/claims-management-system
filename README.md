@@ -122,8 +122,10 @@ Sign in with one of the sample accounts (password `Claims#2026`). The sign-in pa
 | Who | Starts on | What they can do |
 |-----|-----------|------------------|
 | Claimant | **My claims** | See their claims and what each needs. **Make a claim**: pick a policy, then say what happened, with motor or property details. Upload documents when asked. Follow the progress. Withdraw a claim. |
-| Reviewer, surveyor | **Work queue** | Tabs: my claims, waiting to be picked up, all open, closed. Filter by market, type and stage. Pick up a claim, then on the claim: request documents, move it on, schedule a survey and record findings, approve within the limit, reject with a reason, release, add internal notes. The full trail and assignment history are on the side. |
-| Supervisor | **Claims load** | For their market, every open claim on one page: counts (open, waiting, older than 7 days, pending approval, with the claimant), claims per stage, and each reviewer's and surveyor's workload. Click any count, stage or person to filter the list. Assign or reassign from the list with a reason, and approve claims above other people's limits. |
+| Reviewer, surveyor | **Work queue** | Tabs: my claims, waiting to be picked up, all open, closed. Filter by market, type and stage. Pick up a claim, then on the claim: request documents, move it on, schedule a survey and record findings, approve within the limit (the approve form shows it), reject with a reason, release, add internal notes. The full trail and assignment history are on the side. |
+| Supervisor | **Claims load** | For their market, every open claim on one page: counts (open, waiting, older than 7 days, pending approval, with the claimant), claims per stage, and each reviewer's and surveyor's workload. Click any count, stage or person to filter the list. Assign or reassign from the list with a reason, and approve claims above other people's limits. On **Approval limits**, change the reviewer limit in their markets, with a reason. |
+
+All staff can see the limits in their markets, and the history of changes, on **Approval limits**.
 
 Each claim shows only the buttons the person can use at that moment (`GET /api/claims/{id}/actions`). The backend checks every action again, so hiding a button is never the only protection. The menus and route guards follow the roles in the token.
 
@@ -216,6 +218,7 @@ and a try-it-out page: http://localhost:8080/swagger-ui.html (sign in with
 | Notes | `GET`/`POST /api/claims/{id}/notes` | Staff |
 | Staff list | `GET /api/staff?market=SG&role=REVIEWER` (with workload, for reassigning) | Supervisors, admins |
 | Reports | `GET /api/reports/exposure?market=SG` (outstanding liability on open claims, in the market's currency, with each claim's estimate), `GET /api/reports/team-performance?market=SG&days=30` (per person: taken, approved, rejected, handed off, refused over limit, time to decide; built from `claims.events`) | Supervisors |
+| Approval limits | `GET /api/approval-limits` (limits in your markets, your own limit, latest changes), `PUT /api/approval-limits/{market}/{role}` (`maxAmount`, `reason`; only for roles ranked below yours, so supervisors set reviewers') | Read: staff. Change: supervisors, in their markets |
 | Admin | `GET /api/admin/users`, `GET /api/admin/users/{id}`, `PUT .../status`, `PUT .../roles` | Admins, in the markets they manage |
 
 **How the rules are applied:**

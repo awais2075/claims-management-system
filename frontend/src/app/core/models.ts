@@ -273,6 +273,39 @@ export interface TeamPerformance {
   members: TeamMember[];
 }
 
+/** One approving role's limit in a market, in its currency; maxAmount null means no limit. */
+export interface ApprovalLimit {
+  roleCode: string;
+  roleName: string;
+  marketCode: string;
+  currencyCode: string;
+  maxAmount: number | null;
+  /** Whether you may change it: a supervisor in the market, for a role ranked below theirs. */
+  editable: boolean;
+  updatedAt: string;
+  updatedBy: PersonRef | null;
+}
+
+export interface ApprovalLimitChange {
+  roleCode: string;
+  marketCode: string;
+  currencyCode: string;
+  oldMaxAmount: number | null;
+  newMaxAmount: number;
+  reason: string;
+  changedAt: string;
+  changedBy: PersonRef | null;
+}
+
+/** Approval limits in the markets where you work (GET /api/approval-limits). */
+export interface ApprovalLimits {
+  limits: ApprovalLimit[];
+  /** Your own limit in each market where you approve; maxAmount null means no limit. */
+  mine: { marketCode: string; currencyCode: string; maxAmount: number | null }[];
+  /** Latest changes, newest first. */
+  changes: ApprovalLimitChange[];
+}
+
 /** RFC 9457 problem response from the backend. */
 export interface Problem {
   title?: string;

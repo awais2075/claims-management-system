@@ -56,6 +56,8 @@ export class ClaimDetailPage {
   protected readonly busy = signal(false);
   protected readonly panel = signal<Panel>('');
   protected readonly staffTab = signal<'TRAIL' | 'ASSIGNMENTS' | 'NOTES'>('TRAIL');
+  /** Your approval limit in the claim's market, shown before you approve; undefined until loaded, null = no limit. */
+  protected readonly myLimit = signal<number | null | undefined>(undefined);
 
   protected readonly has = (name: string) => this.actions().some((a) => a.action === name);
   protected readonly pickUpRoles = computed(() => this.actions().find((a) => a.action === 'PICK_UP')?.roles ?? []);
@@ -136,6 +138,7 @@ export class ClaimDetailPage {
 
   protected open(panel: Panel, toSubStatus = ''): void {
     this.actionError.set('');
+    if (panel === 'APPROVE' && this.myLimit() === undefined) this.loadMyLimit();
     this.panel.set(this.panel() === panel && this.f.toSubStatus === toSubStatus ? '' : panel);
     this.f.toSubStatus = toSubStatus;
     this.f.reason = '';
@@ -222,6 +225,20 @@ export class ClaimDetailPage {
 
   protected requestDocuments(): void {
     this.run(this.api.requestDocuments(this.id(), this.f.message), 'Documents requested; the claimant has been emailed.');
+  }
+
+  /** Above your limit: the backend refuses it, so say so before submitting. */
+  protected overLimit(): boolean {
+    const limit = this.myLimit();
+    return limit != null && this.f.amount != null && this.f.amount > limit;
+  }
+
+  private loadMyLimit(): void {
+    const market = this.claim()?.marketCode;
+    this.api.approvalLimits().subscribe({
+      next: (r) => this.myLimit.set(r.mine.find((m) => m.marketCode === market)?.maxAmount ?? null),
+      error: () => this.myLimit.set(undefined),
+    });
   }
 
   protected approve(): void {
